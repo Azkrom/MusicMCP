@@ -127,19 +127,24 @@ public sealed class MusicTools(
         InvokeAsync(() => Plugins.InspectAsync(Request, CancellationToken));
 
     [McpServerTool(Name = "PluginScanModule", UseStructuredContent = true)]
-    [Description("Loads one CLAP module from a server-approved plugin root in a disposable, resource-limited worker and enumerates stable plugin descriptors. Scanning is descriptive and never grants render approval.")]
+    [Description("Loads one CLAP or VST3 module from a server-approved plugin root in a disposable, resource-limited worker and enumerates stable plugin descriptors. Scanning is descriptive and never grants render approval.")]
     public Task<PluginScanOutcome> PluginScanModule([Description("Approved-root module scan request. ModulePath is relative to PluginRootId; arbitrary absolute paths are rejected.")] PluginScanRequest Request, CancellationToken CancellationToken = default) =>
         InvokeAsync(() => Plugins.ScanAsync(Request, CancellationToken));
 
     [McpServerTool(Name = "PluginDescribe", UseStructuredContent = true)]
-    [Description("Instantiates one exactly approved CLAP class in a disposable worker and reports parameters, ports, state support, latency, tail, and offline-render support. It can atomically capture the plugin's default opaque state inside the project workspace.")]
-    public Task<PluginDescribeOutcome> PluginDescribe([Description("Approved CLAP plugin description and optional state-capture request.")] PluginDescribeRequest Request, CancellationToken CancellationToken = default) =>
+    [Description("Instantiates one exactly approved CLAP or VST3 class in a disposable worker and reports parameters, ports, compatibility profiles, state support, latency, tail, and offline-render support. It can atomically capture opaque state inside the project workspace.")]
+    public Task<PluginDescribeOutcome> PluginDescribe([Description("Approved plugin description and optional state-capture request.")] PluginDescribeRequest Request, CancellationToken CancellationToken = default) =>
         InvokeAsync(() => Plugins.DescribeAsync(Request, CancellationToken));
 
     [McpServerTool(Name = "PluginTrackRender", UseStructuredContent = true)]
-    [Description("Compiles one project track into sample-indexed events and renders it through one exactly approved CLAP instrument in a disposable worker. Supports opaque state restore, bulk plain parameter overrides, latency compensation, bounded tail rendering, and immutable WAV output.")]
-    public Task<PluginTrackRenderOutcome> PluginTrackRender([Description("Revision-bound project-track CLAP rendering request.")] PluginTrackRenderRequest Request, CancellationToken CancellationToken = default) =>
+    [Description("Compiles one project track into sample-indexed events and renders it through one exactly approved CLAP or VST3 instrument in a disposable worker. Supports opaque state restore, bulk parameters, latency compensation, bounded tail rendering, and immutable WAV output.")]
+    public Task<PluginTrackRenderOutcome> PluginTrackRender([Description("Revision-bound project-track plugin rendering request.")] PluginTrackRenderRequest Request, CancellationToken CancellationToken = default) =>
         InvokeAsync(() => Plugins.RenderTrackAsync(Request, CancellationToken));
+
+    [McpServerTool(Name = "PluginEffectRender", UseStructuredContent = true)]
+    [Description("Processes one workspace-contained WAV through one exactly approved CLAP or VST3 audio effect in a disposable worker. The selected project revision supplies deterministic transport, sample rate, block size, and seed.")]
+    public Task<PluginEffectRenderOutcome> PluginEffectRender([Description("Revision-bound audio-effect rendering request. InputPath and OutputPath are relative to the configured project root.")] PluginEffectRenderRequest Request, CancellationToken CancellationToken = default) =>
+        InvokeAsync(() => Plugins.RenderEffectFileAsync(Request, CancellationToken));
 
     [McpServerTool(Name = "MidiExport", UseStructuredContent = true)]
     [Description("Compiles and exports deterministic Standard MIDI inside the configured project root.")]

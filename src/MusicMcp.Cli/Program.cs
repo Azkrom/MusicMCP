@@ -137,7 +137,9 @@ public static class Program
         var Renderers = new List<IInstrumentRenderer> { Renderer, new BuiltinSynthRenderer(), new LayeredSamplerRenderer(new LayeredSamplerVoicePlanner()), new WavetableSynthRenderer() };
         if (!string.IsNullOrWhiteSpace(PluginWorker)) Renderers.Add(new PluginInstrumentRenderer(new RenderServerOptions(GetOption(Arguments, "--FluidSynth") ?? "fluidsynth", GetOption(Arguments, "--Ffmpeg"), PluginWorker, PluginRoots)));
         IInstrumentRenderer[] InstrumentRenderers = Renderers.ToArray();
-        var Service = new RenderService(Loader, Validator, Compiler, Midi, InstrumentRenderers, new SampleRenderer(), new StreamingMixer(), new AudioAnalyzer(), new FfmpegTool(), new RenderResourceEstimator(), new InstrumentRenderCache());
+        var Options = new RenderServerOptions(GetOption(Arguments, "--FluidSynth") ?? "fluidsynth", GetOption(Arguments, "--Ffmpeg"), PluginWorker, PluginRoots);
+        var PluginService = string.IsNullOrWhiteSpace(PluginWorker) ? null : new PluginInspectionService(new ProjectWorkspace(Path.GetDirectoryName(Path.GetFullPath(Arguments[1]))!), Options);
+        var Service = new RenderService(Loader, Validator, Compiler, Midi, InstrumentRenderers, new SampleRenderer(), new StreamingMixer(), new AudioAnalyzer(), new FfmpegTool(), new RenderResourceEstimator(), new InstrumentRenderCache(), PluginService);
         var Executable = GetOption(Arguments, "--FluidSynth") ?? "fluidsynth";
         using var CancellationSource = new CancellationTokenSource();
         Console.CancelKeyPress += (_, Event) =>

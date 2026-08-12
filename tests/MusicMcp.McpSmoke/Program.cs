@@ -24,7 +24,7 @@ public static class Program
         var Tools = await Client.ListToolsAsync();
         string[] ExpectedTools = [
             "AudioAnalyze", "AudioAssetInspect", "BeatWrite", "CacheInspect", "CachePrune", "CatalogSearch", "ChordWrite", "InstrumentCatalog", "InterchangeCapabilities", "InterchangeExport", "InterchangeImport", "InterchangeImportInspect", "MidiExport", "MidiImport", "MidiInspect", "MusicTransform", "MusicWrite",
-            "PluginDescribe", "PluginHostCapabilities", "PluginInspect", "PluginScanModule", "PluginTrackRender", "ProjectApply", "ProjectCreate", "ProjectInspect", "ProjectValidate", "RenderCancel", "RenderGet", "RenderStart", "SamplerMapGenerate", "SfzImport", "SfzInspect",
+            "PluginDescribe", "PluginEffectRender", "PluginHostCapabilities", "PluginInspect", "PluginScanModule", "PluginTrackRender", "ProjectApply", "ProjectCreate", "ProjectInspect", "ProjectValidate", "RenderCancel", "RenderGet", "RenderStart", "SamplerMapGenerate", "SfzImport", "SfzInspect",
         ];
         var ActualTools = Tools.Select(Item => Item.Name).OrderBy(Item => Item, StringComparer.Ordinal).ToArray();
         if (!ExpectedTools.SequenceEqual(ActualTools, StringComparer.Ordinal))

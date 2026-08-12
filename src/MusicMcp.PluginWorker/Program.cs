@@ -54,6 +54,13 @@ public static class Program
                     Response = Request.Identity.Format == PluginFormat.Clap ? ClapPluginHost.Render(Request) : Vst3NativeHost.Render(Request);
                     break;
                 }
+                case "RenderEffect":
+                {
+                    var Request = JsonSerializer.Deserialize<PluginRenderEffectRequest>(Line, ProtocolJson) ?? throw new InvalidDataException("Invalid effect render request.");
+                    _ = ValidateModuleFile(Request.ModulePath, Request.Identity.Format == PluginFormat.Clap ? ".clap" : ".vst3");
+                    Response = Request.Identity.Format == PluginFormat.Clap ? ClapPluginHost.RenderEffect(Request) : Vst3NativeHost.RenderEffect(Request);
+                    break;
+                }
                 default:
                     throw new InvalidDataException("Worker operation is unsupported.");
             }
@@ -63,12 +70,13 @@ public static class Program
         }
         catch (Exception Exception)
         {
-            var FailureKind = Operation == "RenderInstrument" && Exception is InvalidDataException ? PluginFailureKind.ProcessingFailed : Classify(Exception);
+            var FailureKind = Operation is "RenderInstrument" or "RenderEffect" && Exception is InvalidDataException ? PluginFailureKind.ProcessingFailed : Classify(Exception);
             var Failure = new PluginFailure(FailureKind, "Worker", BoundMessage(Exception.Message), false);
             object Response = Operation switch
             {
                 "DescribePlugin" => new PluginDescribePluginResponse(PluginProtocolVersion.Current, RequestId ?? string.Empty, false, [], [], [], false, null, null, null, false, Failure),
                 "RenderInstrument" => new PluginRenderInstrumentResponse(PluginProtocolVersion.Current, RequestId ?? string.Empty, false, null, 0, 0, null, Failure),
+                "RenderEffect" => new PluginRenderEffectResponse(PluginProtocolVersion.Current, RequestId ?? string.Empty, false, null, 0, 0, null, Failure),
                 _ => new PluginWorkerResponse(PluginProtocolVersion.Current, RequestId ?? string.Empty, Operation, false, Failure: Failure),
             };
             await Console.Out.WriteLineAsync(JsonSerializer.Serialize(Response, ProtocolJson));

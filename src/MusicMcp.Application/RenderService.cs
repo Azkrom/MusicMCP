@@ -72,7 +72,8 @@ public sealed record RenderManifest(
     RenderCacheManifest Cache,
     IReadOnlyList<AssetManifest> Assets,
     IReadOnlyList<OutputManifest> Outputs,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<PluginEffectManifest>? PluginEffects = null);
 
 public sealed record ExternalToolManifest(string Path, string Version, string Sha256);
 
@@ -93,7 +94,8 @@ public sealed class RenderService(
     AudioAnalyzer AudioAnalyzer,
     FfmpegTool FfmpegTool,
     RenderResourceEstimator ResourceEstimator,
-    InstrumentRenderCache InstrumentRenderCache)
+    InstrumentRenderCache InstrumentRenderCache,
+    PluginInspectionService? Plugins = null)
 {
     public async Task<RenderOutcome> RenderAsync(RenderRequest Request, CancellationToken CancellationToken)
     {
@@ -121,6 +123,9 @@ public sealed class RenderService(
         var Plan = ProjectCompiler.Compile(Project, Request.ProfileId);
         var Profile = Project.RenderProfiles.Single(Item => Item.Id == Plan.ProfileId);
         var Range = GetRange(Project, Plan, Request);
+        var HasPluginEffects = Plan.Tracks.Any(Item => Item.Mixer.Inserts.Any(Effect => Effect.Type == "Plugin" && !Effect.Bypass)) ||
+            Plan.Buses.Any(Item => Item.Mixer.Inserts.Any(Effect => Effect.Type == "Plugin" && !Effect.Bypass));
+        if (HasPluginEffects && Range.IsPartial) throw new NotSupportedException("Partial renders with active plugin effects are not supported because effect history requires full-song pre-roll.");
         var ResourceEstimate = ResourceEstimator.Estimate(Plan, Profile.BitDepth, Profile.BlockSize);
         if (ResourceEstimate.EstimatedPeakMemoryBytes > Request.MaximumMemoryBytes)
         {
@@ -155,7 +160,15 @@ public sealed class RenderService(
             var TrackRenderers = new List<TrackRendererManifest>();
             var TrackCaches = new List<TrackCacheManifest>();
             var AssetManifests = new Dictionary<string, AssetManifest>(StringComparer.Ordinal);
+            foreach (var StateAssetRef in Plan.Tracks.SelectMany(Item => Item.Mixer.Inserts).Concat(Plan.Buses.SelectMany(Item => Item.Mixer.Inserts))
+                         .Where(Item => Item.Type == "Plugin" && !Item.Bypass && Item.Plugin?.StateAssetRef is not null)
+                         .Select(Item => Item.Plugin!.StateAssetRef!).Distinct(StringComparer.Ordinal))
+            {
+                var StateAsset = Assets[StateAssetRef];
+                AssetManifests[StateAsset.Id] = new AssetManifest(StateAsset.Id, StateAsset.Path, StateAsset.Sha256!);
+            }
             StreamingMixResult Mix;
+            IReadOnlyList<PluginEffectManifest> PluginEffects = [];
             try
             {
                 var RendererRegistry = InstrumentRenderers.ToDictionary(Item => Item.Backend, StringComparer.Ordinal);
@@ -272,14 +285,18 @@ public sealed class RenderService(
                         Item => Item.Id,
                         Item => Path.Combine(JobDirectory, $"Bus.{GetSafeFileName(Item.Id)}.wav"),
                         StringComparer.Ordinal);
-                Mix = Mixer.MixToFiles(
-                    TrackAudio,
-                    Plan.Buses,
-                    ShiftedAutomation,
-                    RenderLength,
-                    Plan.MaximumTailSamples,
-                    Profile.BlockSize,
-                    new StreamingMixOutputs(MasterPath, StemPaths, BusPaths, Profile.BitDepth, Profile.Seed));
+                var MixOutputs = new StreamingMixOutputs(MasterPath, StemPaths, BusPaths, Profile.BitDepth, Profile.Seed);
+                if (HasPluginEffects)
+                {
+                    var PluginService = Plugins ?? throw new InvalidOperationException("Plugin effects require configured plugin hosting services.");
+                    var Routed = await new PluginRoutingMixer(PluginService).MixAsync(Plan, TrackAudio, Assets, Profile.BlockSize, MixOutputs, JobDirectory, CancellationToken);
+                    Mix = Routed.Mix;
+                    PluginEffects = Routed.Effects;
+                }
+                else
+                {
+                    Mix = Mixer.MixToFiles(TrackAudio, Plan.Buses, ShiftedAutomation, RenderLength, Plan.MaximumTailSamples, Profile.BlockSize, MixOutputs);
+                }
             }
             finally
             {
@@ -360,7 +377,8 @@ public sealed class RenderService(
                     TrackCaches.OrderBy(Item => Item.TrackId, StringComparer.Ordinal).ToArray()),
                 AssetManifests.Values.OrderBy(Item => Item.Id, StringComparer.Ordinal).ToArray(),
                 Outputs,
-                Warnings);
+                Warnings,
+                PluginEffects);
             File.WriteAllText(Path.Combine(JobDirectory, ManifestName), JsonSerializer.Serialize(Manifest, GetJsonOptions()) + Environment.NewLine);
             Directory.Move(JobDirectory, OutputDirectory);
             return new RenderOutcome(

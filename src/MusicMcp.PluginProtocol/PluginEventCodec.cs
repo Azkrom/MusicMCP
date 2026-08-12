@@ -36,10 +36,13 @@ public sealed record PluginNotePayload(int NoteId, short PortIndex, short Channe
 
 public sealed record PluginMidiPayload(byte Status, byte Data1, byte Data2);
 
+public sealed record PluginParameterPayload(uint ParameterId, double Value);
+
 public static class PluginEventPayloadCodec
 {
     public const int NotePayloadBytes = 20;
     public const int MidiPayloadBytes = 3;
+    public const int ParameterPayloadBytes = 12;
 
     public static byte[] WriteNote(PluginNotePayload Note)
     {
@@ -94,6 +97,25 @@ public static class PluginEventPayloadCodec
             throw new InvalidDataException("Plugin MIDI payload contains an invalid channel message.");
         }
 
+        return Result;
+    }
+
+    public static byte[] WriteParameter(PluginParameterPayload Parameter)
+    {
+        if (!double.IsFinite(Parameter.Value)) throw new ArgumentOutOfRangeException(nameof(Parameter), "Plugin parameter value must be finite.");
+        var Payload = new byte[ParameterPayloadBytes];
+        BinaryPrimitives.WriteUInt32LittleEndian(Payload, Parameter.ParameterId);
+        BinaryPrimitives.WriteInt64LittleEndian(Payload.AsSpan(4), BitConverter.DoubleToInt64Bits(Parameter.Value));
+        return Payload;
+    }
+
+    public static PluginParameterPayload ReadParameter(ReadOnlySpan<byte> Payload)
+    {
+        if (Payload.Length != ParameterPayloadBytes) throw new InvalidDataException($"Plugin parameter payload must be {ParameterPayloadBytes} bytes.");
+        var Result = new PluginParameterPayload(
+            BinaryPrimitives.ReadUInt32LittleEndian(Payload),
+            BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(Payload[4..])));
+        if (!double.IsFinite(Result.Value)) throw new InvalidDataException("Plugin parameter value must be finite.");
         return Result;
     }
 }

@@ -272,6 +272,40 @@ public sealed record PluginRenderInstrumentResponse(
     PluginCompatibilityLevel Compatibility = PluginCompatibilityLevel.Compatible,
     IReadOnlyList<PluginRestartObservation>? RestartObservations = null);
 
+public sealed record PluginRenderEffectRequest(
+    int ProtocolVersion,
+    string RequestId,
+    string Operation,
+    PluginIdentity Identity,
+    PluginModuleIdentity Module,
+    string ModulePath,
+    int SampleRate,
+    int BlockSize,
+    ulong Seed,
+    string InputPath,
+    string InputSha256,
+    long InputFrames,
+    string ParameterEventStreamPath,
+    string OutputPath,
+    long MaximumOutputFrames,
+    IReadOnlyList<PluginTransportPoint> Transport,
+    IReadOnlyDictionary<string, double>? ParameterValues = null,
+    PluginStateReference? State = null,
+    string? StatePath = null,
+    string? PackagePath = null);
+
+public sealed record PluginRenderEffectResponse(
+    int ProtocolVersion,
+    string RequestId,
+    bool Success,
+    string? OutputSha256,
+    long OutputFrames,
+    float Peak,
+    PluginRenderProvenance? Provenance,
+    PluginFailure? Failure = null,
+    PluginCompatibilityLevel Compatibility = PluginCompatibilityLevel.Compatible,
+    IReadOnlyList<PluginRestartObservation>? RestartObservations = null);
+
 public static class PluginDescriptorHash
 {
     public static string Compute(ReadOnlySpan<byte> CanonicalDescriptor)

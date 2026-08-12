@@ -84,7 +84,13 @@ public sealed record CompiledMixerChannel(
     IReadOnlyList<CompiledSend> Sends,
     string OutputBusRef);
 
-public sealed record CompiledEffect(string Id, string Type, IReadOnlyDictionary<string, double> Parameters);
+public sealed record CompiledEffect(
+    string Id,
+    string Type,
+    IReadOnlyDictionary<string, double> Parameters,
+    bool Bypass = false,
+    double Mix = 1,
+    PluginRenderBinding? Plugin = null);
 
 public sealed record CompiledSend(string BusRef, double LevelDb, string Position);
 

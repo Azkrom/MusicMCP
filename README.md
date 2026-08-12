@@ -158,7 +158,7 @@ MusicMCP never bundles third-party instrument content.
 
 Paths outside the configured project root, `..` traversal, and symbolic-link/junction escapes are rejected.
 
-## CLAP and VST3 instruments
+## CLAP and VST3 instruments and effects
 
 MusicMCP can locate, describe, save/restore state, and render approved CLAP and VST3 instruments in disposable worker processes. VST3 hosting uses a small SDK-backed native bridge that is loaded only by the worker.
 
@@ -168,9 +168,31 @@ MusicMCP can locate, describe, save/restore state, and render approved CLAP and 
 4. Review the returned complete-package hash, binary hash, stable plugin/class IDs, descriptor hashes, architecture, and metadata.
 5. Add only deliberately approved identities to the tracked `PluginDependencies.lock.json`.
 6. Call `PluginDescribe` to inspect parameters, buses, compatibility, state, latency, tail, and restart notifications, optionally capturing a `.vstpreset` or CLAP state file.
-7. Call `PluginTrackRender` with an exact project revision and track ID to create an immutable float WAV.
+7. Call `PluginTrackRender` with an exact project revision and track ID to create an immutable instrument WAV.
+8. Call `PluginEffectRender` to process a project-local WAV directly, or place a `Plugin` insert on a track, bus, or `Bus.Master` and use the normal render workflow.
 
-A plugin operation executes third-party code in a disposable, resource-limited worker. Discovery never grants approval. Machine paths are stored only in the ignored `.musicmcp/PluginLocations.local.json`; portable approvals and schema 0.5 project bindings contain identities and versioned hashes, never installation paths. Set a render binding's `Backend` to `Plugin` to use the instrument in normal `RenderStart` jobs, stems, buses, cache, manifests, and analysis. See [the VST3 instrument design](docs/Phase15Vst3Instruments.md) and [compatibility matrix](docs/Vst3Compatibility.md).
+A plugin operation executes third-party code in a disposable, resource-limited worker. Discovery never grants approval. Machine paths are stored only in the ignored `.musicmcp/PluginLocations.local.json`; portable approvals and project bindings contain identities and versioned hashes, never installation paths. Schema 0.5 supports plugin instruments. Schema 0.6 adds ordered plugin inserts, bypass, wet/dry mix, and sample-indexed parameter automation. Set a render binding's `Backend` to `Plugin` for an instrument, or use an effect like this:
+
+```json
+{
+  "Id": "Effect.MasterLimiter",
+  "Type": "Plugin",
+  "Mix": 1.0,
+  "Plugin": {
+    "Format": "Vst3",
+    "PluginId": "PLUGIN_CLASS_ID_FROM_SCAN",
+    "ClassId": "PLUGIN_CLASS_ID_FROM_SCAN",
+    "PackageSha256": "64_HEX_CHARACTERS",
+    "BinarySha256": "64_HEX_CHARACTERS",
+    "PackageManifestFormat": "MusicMcpPluginPackageManifestV1",
+    "DescriptorFormat": "MusicMcpPluginDescriptorV1",
+    "DescriptorSha256": "64_HEX_CHARACTERS",
+    "Parameters": { "42": 0.75 }
+  }
+}
+```
+
+Effect automation targets use `Bus.Master/Mixer/Inserts/Effect.MasterLimiter/PluginParameter/42`; track and other bus IDs work the same way. VST3 values are normalized from 0 to 1. CLAP values use the parameter's plain domain. Plugin routing is offline and disk-backed, so memory remains proportional to block size. Plugin effects support full-song renders; partial renders are rejected because they cannot reproduce effect history without pre-roll. See [the VST3 instrument design](docs/Phase15Vst3Instruments.md), [the effect-routing design](docs/Phase16PluginEffectsAndRouting.md), and [compatibility matrix](docs/Vst3Compatibility.md).
 
 VST3 release/setup requirements on Windows x64:
 
@@ -198,7 +220,7 @@ Swing, seeded probability, flams, ratchets, and groove offsets are materialized 
 
 ## Main MCP capabilities
 
-The server exposes 32 high-level tools, grouped roughly as follows:
+The server exposes 33 high-level tools, grouped roughly as follows:
 
 - Project: create, inspect, validate, and apply atomic batch edits.
 - Composition: compact deterministic beat materialization, bulk notes/drums, chord materialization, and deterministic transforms.
@@ -206,7 +228,7 @@ The server exposes 32 high-level tools, grouped roughly as follows:
 - Interchange: MIDI, MusicXML, and DAWproject inspection/import/export.
 - Rendering: persistent start/get/cancel jobs, immutable outputs, stems, and cache management.
 - Analysis: peak, RMS, loudness-related, spectral, stereo, silence, onset, and section measurements.
-- Plugins: isolated CLAP/VST3 scanning, approval, description, state, standalone diagnostics, and project-integrated instrument rendering.
+- Plugins: isolated CLAP/VST3 scanning, approval, description, state, standalone instrument/effect diagnostics, and project-integrated instrument and insert-effect rendering.
 
 `PluginInspect` remains a non-loading binary-marker inspection. `PluginScanModule`, `PluginDescribe`, and render operations deliberately load third-party code only in a disposable worker.
 
@@ -296,13 +318,15 @@ Running MusicMCP server processes are expected while Codex is connected; compile
 - [Isolated plugin worker](docs/Phase14PluginWorker.md)
 - [Beat production design](docs/Phase15BeatProductionDesign.md)
 - [VST3 instruments and project-integrated plugins](docs/Phase15Vst3Instruments.md)
+- [CLAP/VST3 effects and routed mix graph](docs/Phase16PluginEffectsAndRouting.md)
 
 ## Current limitations
 
 - No recording or live audio input.
 - No time stretching.
 - No complete lossless round-trip for every MusicXML or DAWproject concept.
-- Plugin hosting currently supports instrument use with one main event input and a main mono/stereo output. Optional inputs/secondary buses are deactivated; plugin effects and required complex bus topologies are deferred.
+- Plugin instruments require a main event input and main mono/stereo output. Plugin effects require a main mono/stereo audio input and output. Optional buses are deactivated when the API permits it; required sidechains, auxiliary outputs, surround layouts, and feedback routing are unsupported.
+- Plugin effects currently use offline full-song renders. Real-time playback, editor windows, and history-correct partial renders are deferred.
 - VST3 is currently classified as an implemented headless subset, not broadly certified. It remains opt-in until at least three real Windows x64 instruments pass repeated scan/state/render/cleanup certification.
 - Numerical analysis cannot judge subjective musical quality.
 

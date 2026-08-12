@@ -306,6 +306,8 @@ struct MusicalEvent
     int16_t Channel;
     int16_t Key;
     double Velocity;
+    uint32 ParameterId;
+    double ParameterValue;
     uint8_t Midi[3] {};
 };
 
@@ -348,6 +350,13 @@ std::vector<MusicalEvent> ReadEvents(const char* EventPath, int ExpectedSampleRa
             std::memcpy(&Item.Velocity, Payload.data() + 12, 8);
             if (Item.Port < 0 || Item.Channel < 0 || Item.Channel > 15 || Item.Key < 0 || Item.Key > 127 || !std::isfinite(Item.Velocity))
                 throw std::runtime_error("Plugin note payload is invalid.");
+        }
+        else if (Type == 10)
+        {
+            if (PayloadBytes != 12) throw std::runtime_error("Plugin parameter payload size is invalid.");
+            std::memcpy(&Item.ParameterId, Payload.data(), 4);
+            std::memcpy(&Item.ParameterValue, Payload.data() + 4, 8);
+            if (!std::isfinite(Item.ParameterValue)) throw std::runtime_error("Plugin parameter payload is invalid.");
         }
         else if (Type == 30)
         {
@@ -517,6 +526,14 @@ MUSICMCP_EXPORT const char* MmVst3Describe(const char* PackagePath, const char* 
         };
 
         const auto EventInputs = Session.Component->getBusCount(kEvent, kInput);
+        bool HasSupportedInput = false;
+        const auto AudioInputs = Session.Component->getBusCount(kAudio, kInput);
+        for (int32 Index = 0; Index < AudioInputs; ++Index)
+        {
+            BusInfo Info {};
+            if (Session.Component->getBusInfo(kAudio, kInput, Index, Info) == kResultOk && Info.busType == kMain && Info.channelCount >= 1 && Info.channelCount <= 2)
+                HasSupportedInput = true;
+        }
         bool HasSupportedOutput = false;
         const auto AudioOutputs = Session.Component->getBusCount(kAudio, kOutput);
         for (int32 Index = 0; Index < AudioOutputs; ++Index)
@@ -525,7 +542,9 @@ MUSICMCP_EXPORT const char* MmVst3Describe(const char* PackagePath, const char* 
             if (Session.Component->getBusInfo(kAudio, kOutput, Index, Info) == kResultOk && Info.busType == kMain && Info.channelCount >= 1 && Info.channelCount <= 2)
                 HasSupportedOutput = true;
         }
-        const bool Compatible = EventInputs > 0 && HasSupportedOutput;
+        const bool InstrumentCompatible = EventInputs > 0 && HasSupportedOutput;
+        const bool EffectCompatible = HasSupportedInput && HasSupportedOutput;
+        const bool Compatible = InstrumentCompatible || EffectCompatible;
         const auto Latency = Session.Processor->getLatencySamples();
         const auto Tail = Session.Processor->getTailSamples();
         const bool Offline = Session.Processor->canProcessSampleSize(kSample32) == kResultTrue;
@@ -546,9 +565,13 @@ MUSICMCP_EXPORT const char* MmVst3Describe(const char* PackagePath, const char* 
              << ",\"Compatibility\":" << Quote(Compatible ? "Compatible" : "Unsupported")
              << ",\"CompatibilityNotes\":[";
         if (Compatible)
-            Json << "\"One main event input and a main mono/stereo output are available; optional buses remain eligible for deactivation.\"";
+        {
+            if (InstrumentCompatible) Json << "\"InstrumentProfile: one main event input and a main mono/stereo output are available\"";
+            if (InstrumentCompatible && EffectCompatible) Json << ',';
+            if (EffectCompatible) Json << "\"AudioEffectProfile: one main mono/stereo input and output are available\"";
+        }
         else
-            Json << "\"The initial instrument profile requires a main event input and a main mono/stereo output.\"";
+            Json << "\"Neither the instrument nor audio-effect topology profile can be activated.\"";
         Json << "],\"RestartObservations\":" << RestartJson(Session.Handler.RestartFlags) << '}';
         Response = Json.str();
         return Response.c_str();
@@ -648,6 +671,7 @@ MUSICMCP_EXPORT const char* MmVst3Render(const char* PackagePath, const char* Cl
 
             InputEvents.clear();
             std::vector<const MusicalEvent*> MidiEvents;
+            std::vector<const MusicalEvent*> ParameterEvents;
             while (EventIndex < Events.size() && Events[EventIndex].Frame < static_cast<uint64_t>(Processed + Frames))
             {
                 const auto& Source = Events[EventIndex++];
@@ -655,6 +679,11 @@ MUSICMCP_EXPORT const char* MmVst3Render(const char* PackagePath, const char* Cl
                 if (Source.Type == 30)
                 {
                     MidiEvents.push_back(&Source);
+                    continue;
+                }
+                if (Source.Type == 10)
+                {
+                    ParameterEvents.push_back(&Source);
                     continue;
                 }
                 Event EventValue {};
@@ -685,6 +714,15 @@ MUSICMCP_EXPORT const char* MmVst3Render(const char* PackagePath, const char* Cl
                     if (!Queue || Queue->addPoint(0, Value, PointIndex) != kResultOk) return Failure("Parameters", "VST3 parameter queue rejected a value.");
                 }
                 ParametersSent = true;
+            }
+            for (const auto* Source : ParameterEvents)
+            {
+                if (Source->ParameterValue < 0.0 || Source->ParameterValue > 1.0) return Failure("Parameters", "VST3 automation values must be normalized to 0..1.");
+                int32 QueueIndex = 0;
+                auto* Queue = InputParameters.addParameterData(Source->ParameterId, QueueIndex);
+                int32 PointIndex = 0;
+                if (!Queue || Queue->addPoint(static_cast<int32>(Source->Frame - Processed), Source->ParameterValue, PointIndex) != kResultOk)
+                    return Failure("Parameters", "VST3 automation parameter queue rejected a value.");
             }
             for (const auto* Source : MidiEvents)
             {
@@ -783,4 +821,201 @@ MUSICMCP_EXPORT const char* MmVst3Render(const char* PackagePath, const char* Cl
     }
     catch (const std::exception& Exception) { return Failure("Render", Exception.what()); }
     catch (...) { return Failure("Render", "Unknown native exception."); }
+}
+
+MUSICMCP_EXPORT const char* MmVst3RenderEffect(const char* PackagePath, const char* ClassId,
+                                               const char* RawInputPath, const char* EventPath, const char* StatePath,
+                                               const char* RawOutputPath, const char* ParameterValues,
+                                               const char* TransportValues, int SampleRate, int BlockSize,
+                                               int64_t InputFrames, int64_t MaximumOutputFrames)
+{
+    try
+    {
+        if (SampleRate < 8000 || SampleRate > 384000 || BlockSize < 16 || BlockSize > 8192 ||
+            InputFrames < 0 || MaximumOutputFrames < InputFrames)
+            return Failure("Request", "VST3 effect render dimensions are invalid.");
+        const auto Transport = ParseTransport(TransportValues);
+        auto Values = ParseParameters(ParameterValues);
+        const auto Events = ReadEvents(EventPath, SampleRate);
+        for (const auto& Event : Events) if (Event.Type == 10 && Event.Frame == 0) Values.erase(Event.ParameterId);
+        HostSession Session(PackagePath, ClassId);
+        if (!Session.LoadState(StatePath)) return Failure("RestoreState", "VST3 effect preset restore failed.");
+        ApplyControllerParameters(Session, Values);
+        Session.Component->setIoMode(kOfflineProcessing);
+
+        int32 MainInput = -1;
+        int32 MainInputChannels = 0;
+        for (int32 Index = 0; Index < Session.Component->getBusCount(kAudio, kInput); ++Index)
+        {
+            BusInfo Info {};
+            if (Session.Component->getBusInfo(kAudio, kInput, Index, Info) != kResultOk) continue;
+            const bool Supported = MainInput < 0 && Info.busType == kMain && Info.channelCount >= 1 && Info.channelCount <= 2;
+            Session.Component->activateBus(kAudio, kInput, Index, Supported);
+            if (Supported) { MainInput = Index; MainInputChannels = Info.channelCount; }
+        }
+        int32 MainOutput = -1;
+        int32 MainOutputChannels = 0;
+        for (int32 Index = 0; Index < Session.Component->getBusCount(kAudio, kOutput); ++Index)
+        {
+            BusInfo Info {};
+            if (Session.Component->getBusInfo(kAudio, kOutput, Index, Info) != kResultOk) continue;
+            const bool Supported = MainOutput < 0 && Info.busType == kMain && Info.channelCount >= 1 && Info.channelCount <= 2;
+            Session.Component->activateBus(kAudio, kOutput, Index, Supported);
+            if (Supported) { MainOutput = Index; MainOutputChannels = Info.channelCount; }
+        }
+        for (int32 Index = 0; Index < Session.Component->getBusCount(kEvent, kInput); ++Index) Session.Component->activateBus(kEvent, kInput, Index, false);
+        for (int32 Index = 0; Index < Session.Component->getBusCount(kEvent, kOutput); ++Index) Session.Component->activateBus(kEvent, kOutput, Index, false);
+        if (MainInput < 0 || MainOutput < 0) return Failure("MUSIC_PLUGIN_EFFECT_TOPOLOGY_UNSUPPORTED", "VST3 effect profile requires a main mono/stereo input and output.");
+
+        ProcessSetup Setup {kOffline, kSample32, BlockSize, static_cast<Steinberg::Vst::SampleRate>(SampleRate)};
+        if (Session.Processor->setupProcessing(Setup) != kResultOk) return Failure("SetupProcessing", "VST3 effect rejected offline float32 setup.");
+        if (Session.Component->setActive(true) != kResultOk) return Failure("Activate", "VST3 effect activation failed.");
+        Session.Active = true;
+        constexpr int32 PreRenderRejected = kIoChanged | kReloadComponent | kRoutingInfoChanged | kParamIDMappingChanged;
+        if ((Session.Handler.RestartFlags & PreRenderRejected) != 0) return Failure("Restart", "VST3 effect requested an unsupported pre-render change.");
+        const auto PreRenderRestartFlags = Session.Handler.RestartFlags;
+        Session.Handler.RestartFlags = 0;
+
+        HostProcessData Data;
+        if (!Data.prepare(*Session.Component, BlockSize, kSample32)) return Failure("Buffers", "VST3 effect buffer allocation failed.");
+        ParameterChanges InputParameters(static_cast<int32>(std::max<size_t>(Values.size() + 256, 256)));
+        ProcessContext Context {};
+        Data.processMode = kOffline;
+        Data.symbolicSampleSize = kSample32;
+        Data.inputParameterChanges = &InputParameters;
+        Data.processContext = &Context;
+        if (Session.Processor->setProcessing(true) != kResultOk) return Failure("StartProcessing", "VST3 effect refused processing state.");
+        Session.Processing = true;
+
+        const auto Latency = Session.Processor->getLatencySamples();
+        const auto ReportedTail = Session.Processor->getTailSamples();
+        const bool InfiniteTail = ReportedTail == kInfiniteTail;
+        const auto TailLimit = MaximumOutputFrames - InputFrames;
+        const int64_t TailSamples = InfiniteTail ? TailLimit : std::min<int64_t>(ReportedTail, TailLimit);
+        const int64_t OutputFrames = InputFrames + TailSamples;
+        const int64_t ProcessFrames = OutputFrames + Latency;
+        std::ifstream Input(RawInputPath, std::ios::binary);
+        if (!Input) return Failure("Input", "Raw VST3 effect input cannot be opened.");
+        Input.seekg(0, std::ios::end);
+        if (Input.tellg() != static_cast<std::streamoff>(InputFrames * 2 * sizeof(float))) return Failure("Input", "Raw VST3 effect input length is invalid.");
+        Input.seekg(0, std::ios::beg);
+        std::ofstream Output(RawOutputPath, std::ios::binary | std::ios::trunc);
+        if (!Output) return Failure("Output", "Raw VST3 effect output cannot be created.");
+
+        std::vector<float> InterleavedInput(static_cast<size_t>(BlockSize) * 2);
+        std::vector<float> InterleavedOutput(static_cast<size_t>(BlockSize) * 2);
+        float Peak = 0.f;
+        int64_t LastObservedTail = -1;
+        int64_t Processed = 0;
+        int64_t Written = 0;
+        size_t EventIndex = 0;
+        bool ParametersSent = false;
+        constexpr float SilenceThreshold = 1e-6f;
+        while (Processed < ProcessFrames)
+        {
+            const auto Frames = static_cast<int32>(std::min<int64_t>(BlockSize, ProcessFrames - Processed));
+            Data.numSamples = Frames;
+            for (int32 Bus = 0; Bus < Data.numInputs; ++Bus)
+                for (int32 Channel = 0; Channel < Data.inputs[Bus].numChannels; ++Channel)
+                    std::fill_n(Data.inputs[Bus].channelBuffers32[Channel], Frames, 0.f);
+            for (int32 Bus = 0; Bus < Data.numOutputs; ++Bus)
+                for (int32 Channel = 0; Channel < Data.outputs[Bus].numChannels; ++Channel)
+                    std::fill_n(Data.outputs[Bus].channelBuffers32[Channel], Frames, 0.f);
+
+            const auto InputCount = static_cast<int32>(std::min<int64_t>(Frames, std::max<int64_t>(0, InputFrames - Processed)));
+            if (InputCount > 0)
+            {
+                Input.read(reinterpret_cast<char*>(InterleavedInput.data()), static_cast<std::streamsize>(InputCount) * 2 * sizeof(float));
+                if (!Input) return Failure("Input", "Raw VST3 effect input is truncated.");
+                for (int32 Index = 0; Index < InputCount; ++Index)
+                {
+                    const auto Left = InterleavedInput[Index * 2];
+                    const auto Right = InterleavedInput[Index * 2 + 1];
+                    if (!std::isfinite(Left) || !std::isfinite(Right)) return Failure("Input", "VST3 effect input contains non-finite audio.");
+                    Data.inputs[MainInput].channelBuffers32[0][Index] = MainInputChannels == 1 ? (Left + Right) * 0.5f : Left;
+                    if (MainInputChannels == 2) Data.inputs[MainInput].channelBuffers32[1][Index] = Right;
+                }
+            }
+
+            InputParameters.clearQueue();
+            if (!ParametersSent)
+            {
+                for (const auto& [Id, Value] : Values)
+                {
+                    int32 QueueIndex = 0;
+                    auto* Queue = InputParameters.addParameterData(Id, QueueIndex);
+                    int32 PointIndex = 0;
+                    if (!Queue || Queue->addPoint(0, Value, PointIndex) != kResultOk) return Failure("Parameters", "VST3 effect parameter queue rejected a value.");
+                }
+                ParametersSent = true;
+            }
+            while (EventIndex < Events.size() && Events[EventIndex].Frame < static_cast<uint64_t>(Processed + Frames))
+            {
+                const auto& Event = Events[EventIndex++];
+                if (Event.Frame < static_cast<uint64_t>(Processed)) continue;
+                if (Event.Type != 10 || Event.Frame < static_cast<uint64_t>(Processed) || Event.Frame >= static_cast<uint64_t>(Processed + Frames)) continue;
+                if (Event.ParameterValue < 0.0 || Event.ParameterValue > 1.0) return Failure("Parameters", "VST3 automation values must be normalized to 0..1.");
+                int32 QueueIndex = 0;
+                auto* Queue = InputParameters.addParameterData(Event.ParameterId, QueueIndex);
+                int32 PointIndex = 0;
+                if (!Queue || Queue->addPoint(static_cast<int32>(Event.Frame - Processed), Event.ParameterValue, PointIndex) != kResultOk)
+                    return Failure("Parameters", "VST3 effect automation queue rejected a value.");
+            }
+            const auto& Point = GetTransport(Transport, static_cast<uint64_t>(Processed));
+            const auto Delta = static_cast<double>(Processed - static_cast<int64_t>(Point.Frame));
+            Context = {};
+            Context.state = ProcessContext::kProjectTimeMusicValid | ProcessContext::kTempoValid | ProcessContext::kTimeSigValid | ProcessContext::kContTimeValid;
+            if (Point.Playing) Context.state |= ProcessContext::kPlaying;
+            Context.sampleRate = SampleRate;
+            Context.projectTimeSamples = Processed;
+            Context.continousTimeSamples = Processed;
+            Context.projectTimeMusic = Point.Beat + Delta * Point.Tempo / (60.0 * SampleRate);
+            Context.tempo = Point.Tempo;
+            Context.timeSigNumerator = Point.Numerator;
+            Context.timeSigDenominator = Point.Denominator;
+            if (Session.Processor->process(Data) != kResultOk) return Failure("Process", "VST3 effect processor returned an error.");
+            constexpr int32 RenderRejected = kIoChanged | kReloadComponent | kLatencyChanged | kRoutingInfoChanged | kParamIDMappingChanged | kMidiCCAssignmentChanged;
+            constexpr int32 KnownRestartFlags = kReloadComponent | kIoChanged | kParamValuesChanged | kLatencyChanged | kParamTitlesChanged |
+                kMidiCCAssignmentChanged | kNoteExpressionChanged | kIoTitlesChanged | kPrefetchableSupportChanged | kRoutingInfoChanged | kKeyswitchChanged | kParamIDMappingChanged;
+            if ((Session.Handler.RestartFlags & RenderRejected) != 0 || (Session.Handler.RestartFlags & ~KnownRestartFlags) != 0)
+                return Failure("Restart", "VST3 effect requested a render-invalidating or unknown restart.");
+
+            const auto Skip = static_cast<int32>(std::clamp<int64_t>(static_cast<int64_t>(Latency) - Processed, 0, Frames));
+            const auto Required = static_cast<int32>(std::min<int64_t>(Frames - Skip, OutputFrames - Written));
+            if (Required > 0)
+            {
+                const auto* Left = Data.outputs[MainOutput].channelBuffers32[0] + Skip;
+                const auto* Right = MainOutputChannels == 1 ? Left : Data.outputs[MainOutput].channelBuffers32[1] + Skip;
+                for (int32 Index = 0; Index < Required; ++Index)
+                {
+                    if (!std::isfinite(Left[Index]) || !std::isfinite(Right[Index])) return Failure("Audio", "VST3 effect produced non-finite audio.");
+                    InterleavedOutput[Index * 2] = Left[Index];
+                    InterleavedOutput[Index * 2 + 1] = Right[Index];
+                    Peak = std::max(Peak, std::max(std::abs(Left[Index]), std::abs(Right[Index])));
+                    if (Written + Index >= InputFrames && (std::abs(Left[Index]) > SilenceThreshold || std::abs(Right[Index]) > SilenceThreshold)) LastObservedTail = Written + Index - InputFrames;
+                }
+                Output.write(reinterpret_cast<const char*>(InterleavedOutput.data()), static_cast<std::streamsize>(Required) * 2 * sizeof(float));
+                if (!Output) return Failure("Output", "Raw VST3 effect output write failed.");
+                Written += Required;
+            }
+            Processed += Frames;
+        }
+        Output.close();
+        Session.Processor->setProcessing(false);
+        Session.Processing = false;
+        Session.Component->setActive(false);
+        Session.Active = false;
+        std::ostringstream Json;
+        Json << "{\"Success\":true,\"OutputFrames\":" << Written << ",\"Peak\":" << Peak
+             << ",\"ReportedLatencySamples\":" << Latency << ",\"ReportedTailSamples\":";
+        if (InfiniteTail) Json << "null"; else Json << ReportedTail;
+        Json << ",\"ObservedTailSamples\":" << (LastObservedTail < 0 ? 0 : LastObservedTail + 1)
+             << ",\"RenderedTailSamples\":" << TailSamples << ",\"TerminationReason\":"
+             << Quote((InfiniteTail || static_cast<int64_t>(ReportedTail) > TailLimit) ? "MaximumTailReached" : "ReportedTailReached")
+             << ",\"Compatibility\":\"Compatible\",\"RestartObservations\":" << RestartJson(PreRenderRestartFlags | Session.Handler.RestartFlags) << '}';
+        Response = Json.str();
+        return Response.c_str();
+    }
+    catch (const std::exception& Exception) { return Failure("RenderEffect", Exception.what()); }
+    catch (...) { return Failure("RenderEffect", "Unknown native exception."); }
 }

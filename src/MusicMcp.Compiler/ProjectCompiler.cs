@@ -236,7 +236,7 @@ public sealed class ProjectCompiler(ProjectValidator Validator)
     private static CompiledMixerChannel CompileMixer(MixerChannel Mixer) => new(
         Mixer.VolumeDb,
         Mixer.Pan,
-        Mixer.Inserts.Select(Item => new CompiledEffect(Item.Id, Item.Type, Item.Parameters)).ToArray(),
+        Mixer.Inserts.Select(Item => new CompiledEffect(Item.Id, Item.Type, Item.Parameters, Item.Bypass, Item.Mix ?? 1, Item.Plugin)).ToArray(),
         Mixer.Sends.Select(Item => new CompiledSend(Item.BusRef, Item.LevelDb, Item.Position)).ToArray(),
         Mixer.OutputBusRef);
 

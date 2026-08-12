@@ -86,6 +86,7 @@ typedef struct ProbePlugin {
     double SampleRate, Phase, Gain, Velocity;
     int32_t Key, TailRemaining;
     bool Active;
+    bool IsEffect;
     float Delay[32];
     uint32_t DelayIndex;
 } ProbePlugin;
@@ -125,6 +126,8 @@ static int32_t CLAP_ABI PluginProcess(const ClapPlugin *Plugin, const ClapProces
     uint32_t EventIndex = 0, EventCount = Process->InputEvents ? Process->InputEvents->Size(Process->InputEvents) : 0;
     float *Left = Process->AudioOutputs[0].Data32[0];
     float *Right = Process->AudioOutputs[0].Data32[1];
+    const float *InputLeft = Probe->IsEffect && Process->AudioInputsCount > 0 ? Process->AudioInputs[0].Data32[0] : 0;
+    const float *InputRight = Probe->IsEffect && Process->AudioInputsCount > 0 ? Process->AudioInputs[0].Data32[1] : 0;
     for (uint32_t Frame = 0; Frame < Process->FramesCount; ++Frame) {
         while (EventIndex < EventCount) {
             const ClapEventHeader *Header = Process->InputEvents->Get(Process->InputEvents, EventIndex);
@@ -133,7 +136,9 @@ static int32_t CLAP_ABI PluginProcess(const ClapPlugin *Plugin, const ClapProces
         }
         double Envelope = Probe->Active ? 1.0 : Probe->TailRemaining > 0 ? Probe->TailRemaining / 128.0 : 0.0;
         double Frequency = 440.0 * pow(2.0, (Probe->Key - 69) / 12.0);
-        float Sample = (float)(sin(Probe->Phase) * Probe->Gain * Probe->Velocity * Envelope);
+        float Sample = Probe->IsEffect
+            ? (float)(((InputLeft ? InputLeft[Frame] : 0.0f) + (InputRight ? InputRight[Frame] : 0.0f)) * 0.5 * Probe->Gain)
+            : (float)(sin(Probe->Phase) * Probe->Gain * Probe->Velocity * Envelope);
 #if defined(MUSICMCP_FIXTURE_NAN)
         Sample = NAN;
 #endif
@@ -155,11 +160,11 @@ static bool CLAP_ABI ParamsTextToValue(const ClapPlugin *Plugin, uint32_t Id, co
 static void CLAP_ABI ParamsFlush(const ClapPlugin *Plugin, const ClapInputEvents *Input, const ClapOutputEvents *Output) { (void)Output; if (!Input) return; for (uint32_t Index = 0; Index < Input->Size(Input); ++Index) ApplyEvent(GetProbe(Plugin), Input->Get(Input, Index)); }
 static const ClapPluginParams ParamsExtension = { ParamsCount, ParamsGetInfo, ParamsGetValue, ParamsValueToText, ParamsTextToValue, ParamsFlush };
 
-static uint32_t CLAP_ABI AudioPortsCount(const ClapPlugin *Plugin, bool IsInput) { (void)Plugin; return IsInput ? 0 : 1; }
-static bool CLAP_ABI AudioPortsGet(const ClapPlugin *Plugin, uint32_t Index, bool IsInput, ClapAudioPortInfo *Info) { (void)Plugin; if (IsInput || Index != 0) return false; memset(Info, 0, sizeof(*Info)); Info->Id = 0; strcpy_s(Info->Name, CLAP_NAME_SIZE, "Stereo Output"); Info->Flags = 1; Info->ChannelCount = 2; Info->PortType = "stereo"; Info->InPlacePair = CLAP_INVALID_ID; return true; }
+static uint32_t CLAP_ABI AudioPortsCount(const ClapPlugin *Plugin, bool IsInput) { return IsInput ? (GetProbe(Plugin)->IsEffect ? 1 : 0) : 1; }
+static bool CLAP_ABI AudioPortsGet(const ClapPlugin *Plugin, uint32_t Index, bool IsInput, ClapAudioPortInfo *Info) { if (Index != 0 || (IsInput && !GetProbe(Plugin)->IsEffect)) return false; memset(Info, 0, sizeof(*Info)); Info->Id = 0; strcpy_s(Info->Name, CLAP_NAME_SIZE, IsInput ? "Stereo Input" : "Stereo Output"); Info->Flags = 1; Info->ChannelCount = 2; Info->PortType = "stereo"; Info->InPlacePair = CLAP_INVALID_ID; return true; }
 static const ClapPluginAudioPorts AudioPortsExtension = { AudioPortsCount, AudioPortsGet };
-static uint32_t CLAP_ABI NotePortsCount(const ClapPlugin *Plugin, bool IsInput) { (void)Plugin; return IsInput ? 1 : 0; }
-static bool CLAP_ABI NotePortsGet(const ClapPlugin *Plugin, uint32_t Index, bool IsInput, ClapNotePortInfo *Info) { (void)Plugin; if (!IsInput || Index != 0) return false; memset(Info, 0, sizeof(*Info)); Info->Id = 0; Info->SupportedDialects = 1; Info->PreferredDialect = 1; strcpy_s(Info->Name, CLAP_NAME_SIZE, "Notes"); return true; }
+static uint32_t CLAP_ABI NotePortsCount(const ClapPlugin *Plugin, bool IsInput) { return IsInput && !GetProbe(Plugin)->IsEffect ? 1 : 0; }
+static bool CLAP_ABI NotePortsGet(const ClapPlugin *Plugin, uint32_t Index, bool IsInput, ClapNotePortInfo *Info) { if (!IsInput || Index != 0 || GetProbe(Plugin)->IsEffect) return false; memset(Info, 0, sizeof(*Info)); Info->Id = 0; Info->SupportedDialects = 1; Info->PreferredDialect = 1; strcpy_s(Info->Name, CLAP_NAME_SIZE, "Notes"); return true; }
 static const ClapPluginNotePorts NotePortsExtension = { NotePortsCount, NotePortsGet };
 
 static bool CLAP_ABI StateSave(const ClapPlugin *Plugin, const ClapOutputStream *Stream) { double Gain = GetProbe(Plugin)->Gain; const uint8_t *Bytes = (const uint8_t *)&Gain; uint64_t Offset = 0; while (Offset < sizeof(Gain)) { int64_t Written = Stream->Write(Stream, Bytes + Offset, sizeof(Gain) - Offset); if (Written <= 0) return false; Offset += (uint64_t)Written; } return true; }
@@ -188,9 +193,9 @@ static void CLAP_ABI EntryDeinit(void) { }
 static uint32_t CLAP_ABI GetPluginCount(const ClapPluginFactory *Factory) { (void)Factory; return 2; }
 static const ClapPluginDescriptor *CLAP_ABI GetPluginDescriptor(const ClapPluginFactory *Factory, uint32_t Index) { (void)Factory; return Index < 2 ? &Descriptors[Index] : 0; }
 static const ClapPlugin *CLAP_ABI CreatePlugin(const ClapPluginFactory *Factory, const ClapHost *Host, const char *PluginId) {
-    (void)Factory; (void)Host; if (strcmp(PluginId, Descriptors[0].Id)) return 0;
+    (void)Factory; (void)Host; uint32_t DescriptorIndex = !strcmp(PluginId, Descriptors[0].Id) ? 0 : !strcmp(PluginId, Descriptors[1].Id) ? 1 : UINT32_MAX; if (DescriptorIndex == UINT32_MAX) return 0;
     ProbePlugin *Probe = (ProbePlugin *)calloc(1, sizeof(ProbePlugin)); if (!Probe) return 0;
-    Probe->Gain = 0.2; Probe->Velocity = 1; Probe->Key = 69; Probe->Plugin.Descriptor = &Descriptors[0]; Probe->Plugin.PluginData = Probe;
+    Probe->Gain = 0.2; Probe->Velocity = 1; Probe->Key = 69; Probe->IsEffect = DescriptorIndex == 1; Probe->Plugin.Descriptor = &Descriptors[DescriptorIndex]; Probe->Plugin.PluginData = Probe;
     Probe->Plugin.Init = PluginInit; Probe->Plugin.Destroy = PluginDestroy; Probe->Plugin.Activate = PluginActivate; Probe->Plugin.Deactivate = PluginDeactivate;
     Probe->Plugin.StartProcessing = PluginStart; Probe->Plugin.StopProcessing = PluginStop; Probe->Plugin.Reset = PluginReset; Probe->Plugin.Process = PluginProcess;
     Probe->Plugin.GetExtension = PluginGetExtension; Probe->Plugin.OnMainThread = PluginOnMainThread; return &Probe->Plugin;

@@ -14,9 +14,9 @@ public interface IProjectMigration
 
 public sealed class ProjectMigrator
 {
-    public const string CurrentVersion = "0.5.0";
+    public const string CurrentVersion = "0.6.0";
 
-    private static readonly IReadOnlySet<string> DirectlySupportedVersions = new HashSet<string>(StringComparer.Ordinal) { "0.1.0", "0.2.0", "0.3.0", "0.4.0", CurrentVersion };
+    private static readonly IReadOnlySet<string> DirectlySupportedVersions = new HashSet<string>(StringComparer.Ordinal) { "0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", CurrentVersion };
 
     private readonly IReadOnlyDictionary<string, IProjectMigration> Migrations;
 

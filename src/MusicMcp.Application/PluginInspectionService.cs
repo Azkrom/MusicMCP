@@ -115,7 +115,38 @@ public sealed record PluginTrackRenderResult(
 
 public sealed record PluginTrackRenderOutcome(bool Success, PluginTrackRenderResult? Result = null, PluginFailure? Failure = null);
 
+public sealed record PluginEffectRenderRequest(
+    string ProjectPath,
+    string ExpectedRevision,
+    string InputPath,
+    string OutputPath,
+    string PluginRootId,
+    string ModulePath,
+    string Format,
+    string PluginId,
+    string? ProfileId = null,
+    string? ExpectedModuleSha256 = null,
+    string? StatePath = null,
+    string? ExpectedStateSha256 = null,
+    IReadOnlyDictionary<string, double>? ParameterValues = null,
+    double MaximumTailSeconds = 10,
+    int TimeoutMilliseconds = 120_000);
+
+public sealed record PluginEffectRenderResult(
+    string OutputPath,
+    string OutputSha256,
+    long OutputFrames,
+    float Peak,
+    string ProjectRevision,
+    PluginRenderProvenance Provenance,
+    PluginCompatibilityLevel Compatibility,
+    IReadOnlyList<PluginRestartObservation> RestartObservations);
+
+public sealed record PluginEffectRenderOutcome(bool Success, PluginEffectRenderResult? Result = null, PluginFailure? Failure = null);
+
 public sealed record PluginDirectRenderResult(string OutputPath, PluginRenderInstrumentResponse Response, ProjectAsset? StateAsset, string? StateAssetSha256);
+
+public sealed record PluginDirectEffectResult(string OutputPath, PluginRenderEffectResponse Response, ProjectAsset? StateAsset, string? StateAssetSha256);
 
 public sealed class PluginInspectionService
 {
@@ -149,13 +180,13 @@ public sealed class PluginInspectionService
         OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
             ? ["Windows x64", "Approved-root and reparse-point containment", "Module hash checked before and after worker execution", "1 GiB worker memory cap", "One-process job limit", "Kill-on-job-close", "Bounded IPC", "Hard deadline"]
             : ["Approved-root and reparse-point containment", "Module hash checked before and after worker execution", "Bounded IPC", "Hard deadline"],
-        ["Plugin operations execute third-party module code", "Network access is not OS-blocked", "Filesystem writes outside the project are not OS-blocked", "VST3 requires the separately built MusicMcp.Vst3Bridge native library", "Plugin effects and required complex bus topologies are unsupported"],
+        ["Plugin operations execute third-party module code", "Network access is not OS-blocked", "Filesystem writes outside the project are not OS-blocked", "VST3 requires the separately built MusicMcp.Vst3Bridge native library", "Required complex plugin bus topologies are unsupported"],
         PluginProtocolVersion.Current,
         PluginProtocolVersion.DescriptorFormat,
         PluginProtocolVersion.PackageManifestFormat,
         IsVst3BridgeConfigured(),
         "ImplementedHeadlessSubsetOptInPendingThreePluginCertification",
-        ["One main event input", "One main mono/stereo audio output", "Optional audio inputs, secondary outputs, and secondary event buses are allowed but deactivated", "Offline float32 processing", "Static parameters and state restore/capture"]);
+        ["Instrument: one main event input and one main mono/stereo audio output", "Effect: one main mono/stereo audio input and one main mono/stereo audio output", "Optional audio inputs, secondary outputs, and secondary event buses are allowed but deactivated", "Offline float32 processing", "Static parameters and state restore/capture", "Track and bus insert routing with ordered wet/dry chains"]);
 
     public async Task<PluginInspection> InspectAsync(PluginInspectRequest Request, CancellationToken CancellationToken)
     {
@@ -433,6 +464,149 @@ public sealed class PluginInspectionService
         }
     }
 
+    public async Task<PluginDirectEffectResult> RenderEffectAsync(
+        RenderPlan Plan,
+        string ChannelId,
+        CompiledEffect Effect,
+        string InputPath,
+        string OutputPath,
+        long MaximumOutputFrames,
+        IReadOnlyDictionary<string, ProjectAsset> Assets,
+        int BlockSize,
+        CancellationToken CancellationToken,
+        int TimeoutMilliseconds = 120_000)
+    {
+        var Binding = Effect.Plugin ?? throw new InvalidDataException($"Plugin effect '{Effect.Id}' has no Plugin binding.");
+        if (!Enum.TryParse<PluginFormat>(Binding.Format, false, out var Format)) throw new InvalidDataException("Plugin effect format is unsupported.");
+        var Identity = new PluginIdentity(Format, Binding.PluginId, Binding.ClassId);
+        var Module = new PluginModuleIdentity(Binding.BinarySha256, Binding.DescriptorSha256, GetCurrentPlatform(), GetCurrentArchitecture(), Binding.PackageSha256, Binding.PackageManifestFormat);
+        if (Binding.DescriptorFormat != PluginProtocolVersion.DescriptorFormat || Binding.PackageManifestFormat != PluginProtocolVersion.PackageManifestFormat) throw new InvalidDataException("Plugin effect canonical format is unsupported.");
+        if (Dependencies.FindApproval(Identity, Module) is null) throw new UnauthorizedAccessException("Plugin effect is not exactly approved in PluginDependencies.lock.json.");
+        var Location = Dependencies.FindLocation(Binding.PackageSha256, Binding.BinarySha256) ?? throw new FileNotFoundException("Approved plugin effect has no machine-local location. Run PluginScanModule on this machine.");
+        var Resolved = Resolver.Resolve(Location.PluginRootId, Location.ModulePath, Format);
+        if (!string.Equals(FileHash.GetSha256(Resolved.ResolvedPath), Binding.BinarySha256, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(PluginPackageFingerprint.Compute(Resolved.PackagePath).Sha256, Binding.PackageSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Resolved plugin effect package does not match the binding.");
+
+        ProjectAsset? StateAsset = null;
+        string? StatePath = null;
+        string? StateHash = null;
+        PluginStateReference? State = null;
+        if (Binding.StateAssetRef is not null)
+        {
+            if (!Assets.TryGetValue(Binding.StateAssetRef, out StateAsset) || StateAsset.Kind != "PluginState") throw new InvalidDataException("Plugin effect state asset is missing or invalid.");
+            StatePath = Workspace.ResolveFile(StateAsset.Path);
+            StateHash = FileHash.GetSha256(StatePath);
+            if (string.IsNullOrWhiteSpace(StateAsset.Sha256) || !string.Equals(StateAsset.Sha256, StateHash, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect state hash is missing or changed.");
+            State = new PluginStateReference(StateAsset.Id, StateHash, new FileInfo(StatePath).Length, Format == PluginFormat.Vst3 ? "Vst3PresetV1" : "ClapOpaqueV1");
+        }
+
+        using var Input = new MusicMcp.Audio.WavBlockSource(InputPath);
+        if (Input.SampleRate != Plan.SampleRate) throw new InvalidDataException("Plugin effect input sample rate does not match the render plan.");
+        var InputSha256 = FileHash.GetSha256(InputPath);
+        var EventPath = OutputPath + ".mmpevt";
+        if (File.Exists(OutputPath) || File.Exists(EventPath)) throw new IOException("Plugin effect output path already exists.");
+        using (var Events = new FileStream(EventPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) PluginEventCodec.Write(Events, CreateEffectEvents(Plan, ChannelId, Effect, BlockSize, Input.Length));
+        try
+        {
+            var RequestId = Guid.NewGuid().ToString("N");
+            var Request = new PluginRenderEffectRequest(PluginProtocolVersion.Current, RequestId, "RenderEffect", Identity, Module, Resolved.ResolvedPath,
+                Plan.SampleRate, BlockSize, (ulong)(uint)Plan.Seed, InputPath, InputSha256, Input.Length, EventPath, OutputPath,
+                MaximumOutputFrames, CreateTransport(Plan), Binding.Parameters, State, StatePath, Resolved.PackagePath);
+            var Execution = await ExecuteWorkerAsync(JsonSerializer.Serialize(Request, ProtocolJson), TimeoutMilliseconds, CancellationToken);
+            if (Execution.TimedOut) throw new TimeoutException($"Plugin effect render exceeded {TimeoutMilliseconds} milliseconds.");
+            var Response = DeserializeResponse<PluginRenderEffectResponse>(Execution, RequestId, "RenderEffect");
+            if (!Response.Success || Response.Provenance is null || Response.OutputSha256 is null) throw new InvalidDataException(Response.Failure?.Message ?? "Plugin effect render failed.");
+            Resolver.Revalidate(Resolved);
+            if (!string.Equals(FileHash.GetSha256(Resolved.ResolvedPath), Binding.BinarySha256, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(PluginPackageFingerprint.Compute(Resolved.PackagePath).Sha256, Binding.PackageSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect changed during rendering.");
+            if (!string.Equals(FileHash.GetSha256(InputPath), InputSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect input changed during rendering.");
+            if (StatePath is not null && !string.Equals(FileHash.GetSha256(StatePath), StateHash, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect state changed during rendering.");
+            if (!File.Exists(OutputPath) || !string.Equals(FileHash.GetSha256(OutputPath), Response.OutputSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect output is missing or changed.");
+            return new PluginDirectEffectResult(OutputPath, Response, StateAsset, StateHash);
+        }
+        finally
+        {
+            if (File.Exists(EventPath)) File.Delete(EventPath);
+        }
+    }
+
+    public async Task<PluginEffectRenderOutcome> RenderEffectFileAsync(PluginEffectRenderRequest Request, CancellationToken CancellationToken)
+    {
+        if (ProjectLoader is null || ProjectCompiler is null) throw new InvalidOperationException("Project services are unavailable to plugin rendering.");
+        if (Request.TimeoutMilliseconds is < 1_000 or > 600_000) throw new ArgumentOutOfRangeException(nameof(Request.TimeoutMilliseconds), "TimeoutMilliseconds must be 1000..600000.");
+        if (!double.IsFinite(Request.MaximumTailSeconds) || Request.MaximumTailSeconds is < 0 or > 60) throw new ArgumentOutOfRangeException(nameof(Request.MaximumTailSeconds), "MaximumTailSeconds must be 0..60.");
+        if (Request.ParameterValues is { Count: > 256 } || Request.ParameterValues?.Any(Item => !uint.TryParse(Item.Key, out _) || !double.IsFinite(Item.Value)) == true) throw new ArgumentException("ParameterValues supports at most 256 uint parameter IDs with finite values.", nameof(Request));
+
+        var Scan = await ScanAsync(new PluginScanRequest(Request.PluginRootId, Request.ModulePath, Request.Format, Request.ExpectedModuleSha256, Math.Min(Request.TimeoutMilliseconds, 30_000)), CancellationToken);
+        if (!Scan.Success || Scan.Result is null) return new PluginEffectRenderOutcome(false, Failure: Scan.Failure);
+        var Plugin = Scan.Result.Plugins.SingleOrDefault(Item => string.Equals(Item.Descriptor.Identity.PluginId, Request.PluginId, StringComparison.Ordinal));
+        if (Plugin is null) return EffectRenderFailure(PluginFailureKind.PluginRejected, "RenderEffect", $"Plugin id '{Request.PluginId}' was not found in the module.");
+        if (!Plugin.ApprovedForRendering) return EffectRenderFailure(PluginFailureKind.NotApproved, "Approval", "Plugin is not exactly approved in PluginDependencies.lock.json.");
+
+        var ProjectPath = Workspace.ResolveFile(Request.ProjectPath);
+        var Project = ProjectLoader.Load(ProjectPath);
+        var Revision = ProjectLoader.GetCompositionHash(Project);
+        if (!string.Equals(Revision, Request.ExpectedRevision, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException($"Revision conflict: expected '{Request.ExpectedRevision}', current '{Revision}'.");
+        var Plan = ProjectCompiler.Compile(Project, Request.ProfileId);
+        var Profile = Project.RenderProfiles.Single(Item => Item.Id == Plan.ProfileId);
+        var InputPath = Workspace.ResolveFile(Request.InputPath);
+        using var Input = new MusicMcp.Audio.WavBlockSource(InputPath);
+        if (Input.SampleRate != Plan.SampleRate) throw new InvalidDataException("InputPath sample rate must match the selected render profile.");
+        var MaximumOutputFrames = checked(Input.Length + (long)Math.Round(Request.MaximumTailSeconds * Plan.SampleRate, MidpointRounding.ToEven));
+        var OutputPath = Workspace.ResolveFile(Request.OutputPath, false);
+        if (File.Exists(OutputPath)) throw new IOException("OutputPath already exists.");
+        Directory.CreateDirectory(Path.GetDirectoryName(OutputPath) ?? throw new InvalidOperationException("OutputPath has no directory."));
+
+        var Binding = new PluginRenderBinding
+        {
+            Format = Request.Format,
+            PluginId = Plugin.Descriptor.Identity.PluginId,
+            ClassId = Plugin.Descriptor.Identity.ClassId,
+            PackageSha256 = Scan.Result.Module.PackageSha256 ?? throw new InvalidDataException("Plugin scan omitted its package hash."),
+            BinarySha256 = Scan.Result.Module.ModuleSha256,
+            PackageManifestFormat = Scan.Result.Module.PackageManifestFormat,
+            DescriptorFormat = Plugin.Descriptor.DescriptorFormat,
+            DescriptorSha256 = Plugin.Descriptor.DescriptorSha256,
+            Parameters = Request.ParameterValues ?? new Dictionary<string, double>(),
+        };
+        var Assets = new Dictionary<string, ProjectAsset>(StringComparer.Ordinal);
+        if (Request.StatePath is not null)
+        {
+            var StatePath = Workspace.ResolveFile(Request.StatePath);
+            var StateHash = FileHash.GetSha256(StatePath);
+            if (!string.IsNullOrWhiteSpace(Request.ExpectedStateSha256) && !string.Equals(StateHash, Request.ExpectedStateSha256, StringComparison.OrdinalIgnoreCase)) return EffectRenderFailure(PluginFailureKind.ModuleChanged, "State", "State hash does not match ExpectedStateSha256.");
+            const string StateId = "Asset.DirectPluginEffectState";
+            Assets.Add(StateId, new ProjectAsset { Id = StateId, Kind = "PluginState", Path = Workspace.GetRelativePath(StatePath), Sha256 = StateHash });
+            Binding = Binding with { StateAssetRef = StateId };
+        }
+
+        var JobDirectory = Workspace.ResolveDirectory($".musicmcp/PluginJobs/{Guid.NewGuid():N}");
+        Directory.CreateDirectory(JobDirectory);
+        var TemporaryOutput = Path.Combine(JobDirectory, "Effect.wav");
+        try
+        {
+            var Effect = new CompiledEffect("Effect.Direct", "Plugin", new Dictionary<string, double>(), Plugin: Binding);
+            var Direct = await RenderEffectAsync(Plan, "Direct", Effect, InputPath, TemporaryOutput, MaximumOutputFrames, Assets, Profile.BlockSize, CancellationToken, Request.TimeoutMilliseconds);
+            Workspace.RevalidateNewFile(OutputPath);
+            File.Move(TemporaryOutput, OutputPath);
+            var Response = Direct.Response;
+            return new PluginEffectRenderOutcome(true, new PluginEffectRenderResult(
+                Workspace.GetRelativePath(OutputPath), Response.OutputSha256!, Response.OutputFrames, Response.Peak, Revision, Response.Provenance!, Response.Compatibility, Response.RestartObservations ?? []));
+        }
+        catch (InvalidDataException Exception)
+        {
+            return EffectRenderFailure(PluginFailureKind.ProcessingFailed, "RenderEffect", Exception.Message);
+        }
+        catch (TimeoutException Exception)
+        {
+            return EffectRenderFailure(PluginFailureKind.WorkerTimedOut, "RenderEffect", Exception.Message, true);
+        }
+        finally
+        {
+            try { Directory.Delete(JobDirectory, true); } catch (IOException) { }
+        }
+    }
+
     private static PluginModuleIdentity GetModuleIdentity(PluginModuleSnapshot Module, PluginDescriptorSnapshot Descriptor) =>
         new(Module.ModuleSha256, Descriptor.DescriptorSha256, Module.Platform, Module.Architecture, Module.PackageSha256, Module.PackageManifestFormat);
 
@@ -462,6 +636,23 @@ public sealed class PluginInspectionService
             }
         }
 
+        return new PluginEventStream((uint)Plan.SampleRate, Events);
+    }
+
+    private static PluginEventStream CreateEffectEvents(RenderPlan Plan, string ChannelId, CompiledEffect Effect, int BlockSize, long LengthSamples)
+    {
+        var Prefix = $"{ChannelId}/Mixer/Inserts/{Effect.Id}/PluginParameter/";
+        var Events = new List<PluginEvent>();
+        uint Sequence = 0;
+        foreach (var Lane in Plan.Automation.Where(Item => Item.Target.StartsWith(Prefix, StringComparison.Ordinal)).OrderBy(Item => Item.Id, StringComparer.Ordinal))
+        {
+            if (!uint.TryParse(Lane.Target[Prefix.Length..], out var ParameterId)) throw new InvalidDataException($"Plugin parameter automation target '{Lane.Target}' has an invalid uint parameter ID.");
+            foreach (var Point in MaterializePerformancePoints(Lane, BlockSize, LengthSamples))
+            {
+                Events.Add(new PluginEvent((ulong)Point.Sample, Sequence++, PluginEventType.ParameterValue, PluginEventFlags.None,
+                    PluginEventPayloadCodec.WriteParameter(new PluginParameterPayload(ParameterId, Point.Value))));
+            }
+        }
         return new PluginEventStream((uint)Plan.SampleRate, Events);
     }
 
@@ -572,6 +763,7 @@ public sealed class PluginInspectionService
         {
             PluginDescribePluginResponse Describe => Describe.ProtocolVersion == PluginProtocolVersion.Current && Describe.RequestId == RequestId,
             PluginRenderInstrumentResponse Render => Render.ProtocolVersion == PluginProtocolVersion.Current && Render.RequestId == RequestId,
+            PluginRenderEffectResponse Effect => Effect.ProtocolVersion == PluginProtocolVersion.Current && Effect.RequestId == RequestId,
             _ => false,
         };
         if (!EnvelopeMatches) throw new InvalidDataException("Plugin worker response did not match its request envelope.");
@@ -582,6 +774,9 @@ public sealed class PluginInspectionService
         new(false, Failure: new PluginFailure(Kind, Stage, Message, Retryable, ExitCode));
 
     private static PluginTrackRenderOutcome RenderFailure(PluginFailureKind Kind, string Stage, string Message, bool Retryable = false, int? ExitCode = null) =>
+        new(false, Failure: new PluginFailure(Kind, Stage, Message, Retryable, ExitCode));
+
+    private static PluginEffectRenderOutcome EffectRenderFailure(PluginFailureKind Kind, string Stage, string Message, bool Retryable = false, int? ExitCode = null) =>
         new(false, Failure: new PluginFailure(Kind, Stage, Message, Retryable, ExitCode));
 
     private async Task<WorkerExecution> ExecuteWorkerAsync(string Payload, int TimeoutMilliseconds, CancellationToken CancellationToken, int MaximumOutputCharacters = 64 * 1024)

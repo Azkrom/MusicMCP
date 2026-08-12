@@ -42,6 +42,13 @@ internal static unsafe class ClapPluginHost
         var Latency = Instance.GetLatency();
         var Tail = Instance.GetTail();
         Instance.Deactivate();
+        var HasOutput = AudioPorts.Any(Item => !Item.IsInput && Item.IsMain && Item.ChannelCount is >= 1 and <= 2);
+        var InstrumentCompatible = HasOutput && NotePorts.Any(Item => Item.IsInput && Item.IsMain);
+        var EffectCompatible = HasOutput && AudioPorts.Any(Item => Item.IsInput && Item.IsMain && Item.ChannelCount is >= 1 and <= 2);
+        var CompatibilityNotes = new List<string>();
+        if (InstrumentCompatible) CompatibilityNotes.Add("InstrumentProfile: a main note input and main mono/stereo output are available.");
+        if (EffectCompatible) CompatibilityNotes.Add("AudioEffectProfile: a main mono/stereo input and output are available.");
+        if (CompatibilityNotes.Count == 0) CompatibilityNotes.Add("Neither the instrument nor audio-effect topology profile is available.");
         return new PluginDescribePluginResponse(
             PluginProtocolVersion.Current,
             Request.RequestId,
@@ -53,7 +60,9 @@ internal static unsafe class ClapPluginHost
             CapturedState,
             Latency,
             Tail,
-            SupportsOffline);
+            SupportsOffline,
+            Compatibility: InstrumentCompatible || EffectCompatible ? PluginCompatibilityLevel.Compatible : PluginCompatibilityLevel.Unsupported,
+            CompatibilityNotes: CompatibilityNotes);
     }
 
     public static PluginRenderInstrumentResponse Render(PluginRenderInstrumentRequest Request)
@@ -76,9 +85,8 @@ internal static unsafe class ClapPluginHost
 
         using var Instance = new ClapInstance(Request.ModulePath, Request.Identity.PluginId);
         var AudioPorts = Instance.GetAudioPorts();
-        if (AudioPorts.Count(Item => Item.IsInput) != 0) throw new NotSupportedException("Phase 14C instrument rendering supports plugins with no audio input ports.");
-        var OutputPorts = AudioPorts.Where(Item => !Item.IsInput).ToArray();
-        if (OutputPorts.Length != 1 || OutputPorts[0].ChannelCount is < 1 or > 2) throw new NotSupportedException("Phase 14C requires exactly one mono or stereo output port.");
+        var OutputPorts = AudioPorts.Where(Item => !Item.IsInput && Item.IsMain && Item.ChannelCount is >= 1 and <= 2).ToArray();
+        if (OutputPorts.Length == 0) throw new NotSupportedException("The instrument profile requires a main mono or stereo output port.");
         var NoteInputs = Instance.GetNotePorts().Where(Item => Item.IsInput).ToArray();
         if (NoteInputs.Length > 0 && !NoteInputs[0].Dialects.Contains("Clap", StringComparer.Ordinal)) throw new NotSupportedException("The first note input port does not accept CLAP note events.");
         if (EventStream.Events.Any(Item => Item.Type == PluginEventType.Midi) && (NoteInputs.Length == 0 || !NoteInputs[0].Dialects.Contains("Midi", StringComparer.Ordinal)))
@@ -107,7 +115,14 @@ internal static unsafe class ClapPluginHost
             {
                 var Frames = (int)Math.Min(Request.BlockSize, ProcessFrames - Processed);
                 var Events = EventStream.Events.Where(Item => Item.Frame >= (ulong)Processed && Item.Frame < (ulong)(Processed + Frames)).ToArray();
-                var Parameters = Processed == 0 ? Request.ParameterValues : null;
+                IReadOnlyDictionary<string, double>? Parameters = Processed == 0 ? Request.ParameterValues : null;
+                if (Parameters is { Count: > 0 })
+                {
+                    var AutomatedAtStart = EventStream.Events.Where(Item => Item.Frame == 0 && Item.Type == PluginEventType.ParameterValue)
+                        .Select(Item => PluginEventPayloadCodec.ReadParameter(Item.Payload).ParameterId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        .ToHashSet(StringComparer.Ordinal);
+                    Parameters = Parameters.Where(Item => !AutomatedAtStart.Contains(Item.Key)).ToDictionary(Item => Item.Key, Item => Item.Value, StringComparer.Ordinal);
+                }
                 var Transport = GetTransport(Request.Transport, (ulong)Processed, Request.SampleRate);
                 var Block = Instance.ProcessBlock(Processed, Frames, Events, Parameters, Transport, OutputPorts[0].ChannelCount, Request.SampleRate);
                 var Skip = (int)Math.Clamp((long)Latency - Processed, 0, Frames);
@@ -154,6 +169,95 @@ internal static unsafe class ClapPluginHost
             Written,
             Peak,
             Provenance);
+    }
+
+    public static PluginRenderEffectResponse RenderEffect(PluginRenderEffectRequest Request)
+    {
+        ValidateRequest(Request.ProtocolVersion, Request.Operation, "RenderEffect", Request.ModulePath, Request.Module.ModuleSha256);
+        if (Request.SampleRate is < 8_000 or > 384_000 || Request.BlockSize is < 16 or > 8192) throw new InvalidDataException("Effect render sample rate or block size is invalid.");
+        if (Request.InputFrames < 0 || Request.MaximumOutputFrames < Request.InputFrames) throw new InvalidDataException("Effect render frame bounds are invalid.");
+        if (!File.Exists(Request.InputPath) || !string.Equals(FileHash.GetSha256(Request.InputPath), Request.InputSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Effect input WAV is missing or changed.");
+        if (File.Exists(Request.OutputPath)) throw new IOException("Effect output already exists.");
+        using var EventFile = new FileStream(Request.ParameterEventStreamPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan);
+        var EventStream = PluginEventCodec.Read(EventFile);
+        if (EventStream.SampleRate != Request.SampleRate) throw new InvalidDataException("Effect parameter event sample rate does not match the render request.");
+        using var Input = new WavBlockSource(Request.InputPath);
+        if (Input.SampleRate != Request.SampleRate || Input.Length != Request.InputFrames) throw new InvalidDataException("Effect input WAV does not match request dimensions.");
+        if (Request.State is not null)
+        {
+            if (Request.StatePath is null || !File.Exists(Request.StatePath) || !string.Equals(FileHash.GetSha256(Request.StatePath), Request.State.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Plugin effect state is missing or changed.");
+        }
+
+        using var Instance = new ClapInstance(Request.ModulePath, Request.Identity.PluginId);
+        var AudioPorts = Instance.GetAudioPorts();
+        var Inputs = AudioPorts.Where(Item => Item.IsInput && Item.IsMain && Item.ChannelCount is >= 1 and <= 2).ToArray();
+        var Outputs = AudioPorts.Where(Item => !Item.IsInput && Item.IsMain && Item.ChannelCount is >= 1 and <= 2).ToArray();
+        if (Inputs.Length == 0 || Outputs.Length == 0) throw new NotSupportedException("MUSIC_PLUGIN_EFFECT_TOPOLOGY_UNSUPPORTED: a main mono/stereo input and output are required.");
+        _ = Instance.SetOfflineRenderMode();
+        if (Request.State is not null) Instance.LoadState(File.ReadAllBytes(Request.StatePath!));
+        Instance.Activate(Request.SampleRate, Request.BlockSize);
+        var Latency = Instance.GetLatency() ?? 0;
+        var ReportedTail = Instance.GetTail();
+        var TailLimit = Request.MaximumOutputFrames - Request.InputFrames;
+        var TailSamples = ReportedTail is null or >= int.MaxValue ? TailLimit : Math.Min((long)ReportedTail.Value, TailLimit);
+        var OutputFrames = checked(Request.InputFrames + TailSamples);
+        var ProcessFrames = checked(OutputFrames + Latency);
+        Instance.StartProcessing();
+        var InputLeft = new float[Request.BlockSize];
+        var InputRight = new float[Request.BlockSize];
+        float Peak = 0;
+        long Processed = 0;
+        long Written = 0;
+        long LastObservedTail = -1;
+        try
+        {
+            using var Writer = new StreamingWavWriter(Request.OutputPath, Request.SampleRate, 32, unchecked((int)Request.Seed));
+            while (Processed < ProcessFrames)
+            {
+                var Count = (int)Math.Min(Request.BlockSize, ProcessFrames - Processed);
+                var InputStart = Processed;
+                if (InputStart < Input.Length) Input.ReadBlock(InputStart, InputLeft.AsSpan(0, Count), InputRight.AsSpan(0, Count));
+                else { InputLeft.AsSpan(0, Count).Clear(); InputRight.AsSpan(0, Count).Clear(); }
+                var Events = EventStream.Events.Where(Item => Item.Frame >= (ulong)Processed && Item.Frame < (ulong)(Processed + Count)).ToArray();
+                IReadOnlyDictionary<string, double>? Parameters = Processed == 0 ? Request.ParameterValues : null;
+                if (Parameters is { Count: > 0 })
+                {
+                    var AutomatedAtStart = EventStream.Events.Where(Item => Item.Frame == 0 && Item.Type == PluginEventType.ParameterValue)
+                        .Select(Item => PluginEventPayloadCodec.ReadParameter(Item.Payload).ParameterId.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        .ToHashSet(StringComparer.Ordinal);
+                    Parameters = Parameters.Where(Item => !AutomatedAtStart.Contains(Item.Key)).ToDictionary(Item => Item.Key, Item => Item.Value, StringComparer.Ordinal);
+                }
+                var Transport = GetTransport(Request.Transport, (ulong)Processed, Request.SampleRate);
+                var Block = Instance.ProcessBlock(Processed, Count, Events, Parameters, Transport, Outputs[0].ChannelCount, Request.SampleRate,
+                    InputLeft.AsSpan(0, Count), InputRight.AsSpan(0, Count), Inputs[0].ChannelCount);
+                var Skip = (int)Math.Clamp((long)Latency - Processed, 0, Count);
+                var Required = (int)Math.Min(Count - Skip, OutputFrames - Written);
+                if (Required > 0)
+                {
+                    var Left = Block.Left.AsSpan(Skip, Required);
+                    var Right = Block.Right.AsSpan(Skip, Required);
+                    for (var Index = 0; Index < Required; Index++)
+                    {
+                        if (!float.IsFinite(Left[Index]) || !float.IsFinite(Right[Index])) throw new InvalidDataException("Plugin effect produced non-finite audio.");
+                        Peak = Math.Max(Peak, Math.Max(Math.Abs(Left[Index]), Math.Abs(Right[Index])));
+                        if (Written + Index >= Request.InputFrames && (Math.Abs(Left[Index]) > SilenceThreshold || Math.Abs(Right[Index]) > SilenceThreshold)) LastObservedTail = Written + Index - Request.InputFrames;
+                    }
+                    Writer.Write(Left, Right);
+                    Written += Required;
+                }
+                Processed += Count;
+            }
+        }
+        finally
+        {
+            Instance.StopProcessing();
+            Instance.Deactivate();
+        }
+        var RenderedTail = Math.Max(0, Written - Request.InputFrames);
+        var Tail = new PluginTailReport(ReportedTail, LastObservedTail < 0 ? 0UL : (ulong)(LastObservedTail + 1), (ulong)RenderedTail,
+            TailSamples == TailLimit && (ReportedTail is null or >= int.MaxValue || ReportedTail > TailLimit) ? "MaximumTailReached" : "ReportedTailReached");
+        var Provenance = new PluginRenderProvenance(Request.Identity, Request.Module, Request.State?.Sha256, Latency, Tail, "BestEffort", PluginProtocolVersion.Current);
+        return new PluginRenderEffectResponse(PluginProtocolVersion.Current, Request.RequestId, true, FileHash.GetSha256(Request.OutputPath), Written, Peak, Provenance);
     }
 
     private static void ValidateRequest(int Version, string Operation, string ExpectedOperation, string ModulePath, string ExpectedSha256)
@@ -375,17 +479,24 @@ internal static unsafe class ClapPluginHost
 
         public uint? GetTail() => GetUIntExtension("clap.tail");
 
-        public RenderedBlock ProcessBlock(long StartFrame, int Frames, IReadOnlyList<PluginEvent> Events, IReadOnlyDictionary<string, double>? Parameters, PluginTransportPoint? Transport, uint ChannelCount, int SampleRate)
+        public RenderedBlock ProcessBlock(long StartFrame, int Frames, IReadOnlyList<PluginEvent> Events, IReadOnlyDictionary<string, double>? Parameters, PluginTransportPoint? Transport, uint ChannelCount, int SampleRate,
+            ReadOnlySpan<float> InputLeft = default, ReadOnlySpan<float> InputRight = default, uint InputChannelCount = 0)
         {
             var Left = new float[Frames];
             var Right = ChannelCount == 1 ? Left : new float[Frames];
             fixed (float* LeftPointer = Left)
             fixed (float* RightPointer = Right)
+            fixed (float* InputLeftPointer = InputLeft)
+            fixed (float* InputRightPointer = InputRight)
             {
                 var Channels = stackalloc float*[2];
                 Channels[0] = LeftPointer;
                 Channels[1] = RightPointer;
                 var Audio = new ClapAudioBuffer { Data32 = Channels, ChannelCount = ChannelCount };
+                var InputChannels = stackalloc float*[2];
+                InputChannels[0] = InputLeftPointer;
+                InputChannels[1] = InputChannelCount == 1 ? InputLeftPointer : InputRightPointer;
+                var InputAudio = new ClapAudioBuffer { Data32 = InputChannels, ChannelCount = InputChannelCount };
                 using var InputEvents = new InputEventList(Events, Parameters, (ulong)StartFrame);
                 using var OutputEvents = new OutputEventList();
                 ClapEventTransport NativeTransport = default;
@@ -409,6 +520,8 @@ internal static unsafe class ClapPluginHost
                     Transport = TransportPointer,
                     AudioOutputs = &Audio,
                     AudioOutputsCount = 1,
+                    AudioInputs = InputChannelCount == 0 ? null : &InputAudio,
+                    AudioInputsCount = InputChannelCount == 0 ? 0u : 1u,
                     InputEvents = (ClapInputEvents*)InputEvents.Pointer,
                     OutputEvents = (ClapOutputEvents*)OutputEvents.Pointer,
                 };
@@ -461,6 +574,21 @@ internal static unsafe class ClapPluginHost
         {
             foreach (var Event in Source)
             {
+                if (Event.Type == PluginEventType.ParameterValue)
+                {
+                    var Parameter = PluginEventPayloadCodec.ReadParameter(Event.Payload);
+                    Add(new ClapEventParamValue
+                    {
+                        Header = new ClapEventHeader { Size = (uint)sizeof(ClapEventParamValue), Time = checked((uint)(Event.Frame - BlockStart)), Type = 5 },
+                        ParameterId = Parameter.ParameterId,
+                        NoteId = -1,
+                        PortIndex = -1,
+                        Channel = -1,
+                        Key = -1,
+                        Value = Parameter.Value,
+                    });
+                    continue;
+                }
                 if (Event.Type == PluginEventType.Midi)
                 {
                     var Midi = PluginEventPayloadCodec.ReadMidi(Event.Payload);

@@ -1410,7 +1410,7 @@ public static class Program
         var Events = new PluginEventStream(48_000,
         [
             new PluginEvent(512, 3, PluginEventType.NoteOn, PluginEventFlags.None, [60, 100]),
-            new PluginEvent(512, 2, PluginEventType.ParameterValue, PluginEventFlags.None, [1, 2, 3, 4]),
+            new PluginEvent(512, 2, PluginEventType.ParameterValue, PluginEventFlags.None, PluginEventPayloadCodec.WriteParameter(new PluginParameterPayload(42, 0.75))),
             new PluginEvent(512, 1, PluginEventType.NoteOff, PluginEventFlags.None, [60]),
             new PluginEvent(256, 0, PluginEventType.Midi, PluginEventFlags.DontRecord,
                 PluginEventPayloadCodec.WriteMidi(new PluginMidiPayload(0xB0, 64, 127))),
@@ -1425,6 +1425,7 @@ public static class Program
         Equal(new PluginMidiPayload(0xB0, 64, 127), PluginEventPayloadCodec.ReadMidi(RoundTrip.Events[0].Payload));
         Equal(PluginEventType.NoteOff, RoundTrip.Events[1].Type);
         Equal(PluginEventType.ParameterValue, RoundTrip.Events[2].Type);
+        Equal(new PluginParameterPayload(42, 0.75), PluginEventPayloadCodec.ReadParameter(RoundTrip.Events[2].Payload));
         Equal(PluginEventType.NoteOn, RoundTrip.Events[3].Type);
         Throws<InvalidDataException>(() => PluginEventCodec.Write(new MemoryStream(), new PluginEventStream(48_000,
         [
@@ -1485,6 +1486,34 @@ public static class Program
         True(!new ProjectValidator().Validate(InvalidProject).IsValid, "Invalid VST3 parameter ID/range was accepted.");
         var InvalidControl = Project with { Automation = [Project.Automation[0] with { Points = [new AutomationPoint { At = new MusicalPosition(), Value = 1.5 }] }] };
         True(!new ProjectValidator().Validate(InvalidControl).IsValid, "Out-of-range semantic performance automation was accepted.");
+        var PluginEffect = new EffectDefinition
+        {
+            Id = "Effect.Plugin",
+            Type = "Plugin",
+            Mix = 0.5,
+            Plugin = Project.RenderProfiles[0].Bindings[0].Plugin! with { StateAssetRef = null },
+        };
+        var EffectProject05 = Project with { Buses = [new Bus { Id = "Bus.Master", Name = "Master", Mixer = new MixerChannel { Inserts = [PluginEffect] } }] };
+        True(!new ProjectValidator().Validate(EffectProject05).IsValid, "Schema 0.5 incorrectly accepted a plugin effect.");
+        var PluginParameterLane = new AutomationLane
+        {
+            Id = "Automation.PluginParameter",
+            Target = "Bus.Master/Mixer/Inserts/Effect.Plugin/PluginParameter/42",
+            Interpolation = "Linear",
+            Points = [new AutomationPoint { At = new MusicalPosition(), Value = 0.25 }, new AutomationPoint { At = new MusicalPosition { Beat = 2 }, Value = 0.75 }],
+        };
+        var EffectProject06 = EffectProject05 with
+        {
+            Schema = "https://musicmcp.local/schema/project-0.6.json",
+            SchemaVersion = "0.6.0",
+            Automation = EffectProject05.Automation.Append(PluginParameterLane).ToArray(),
+        };
+        True(new ProjectValidator().Validate(EffectProject06).IsValid, "Schema 0.6 rejected a valid plugin effect.");
+        var InvalidEffectAutomation = EffectProject06 with
+        {
+            Automation = EffectProject06.Automation.Take(EffectProject06.Automation.Count - 1).Append(PluginParameterLane with { Points = [new AutomationPoint { At = new MusicalPosition(), Value = 1.5 }] }).ToArray(),
+        };
+        True(!new ProjectValidator().Validate(InvalidEffectAutomation).IsValid, "Out-of-range VST3 effect automation was accepted.");
 
         var TemporaryDirectory = GetTemporaryDirectory();
         try
@@ -1598,6 +1627,43 @@ public static class Program
             var PluginAudio = WavFile.Read(System.IO.Path.Combine(TemporaryDirectory, "Renders", "PluginTrack.wav"));
             Equal(RenderResult.OutputFrames, (long)PluginAudio.Length);
             Near(RenderResult.Peak, PluginAudio.Left.Zip(PluginAudio.Right, (Left, Right) => Math.Max(Math.Abs(Left), Math.Abs(Right))).Max(), 0.000001f);
+
+            var EffectDescriptor = FirstResult.Plugins.Single(Item => Item.Descriptor.Identity.PluginId == "org.musicmcp.fixture.effect").Descriptor;
+            var EffectBinding = new PluginRenderBinding
+            {
+                Format = "Clap",
+                PluginId = EffectDescriptor.Identity.PluginId,
+                PackageSha256 = FirstResult.Module.PackageSha256!,
+                BinarySha256 = FirstResult.Module.ModuleSha256,
+                PackageManifestFormat = FirstResult.Module.PackageManifestFormat,
+                DescriptorFormat = EffectDescriptor.DescriptorFormat,
+                DescriptorSha256 = EffectDescriptor.DescriptorSha256,
+                Parameters = new Dictionary<string, double>(StringComparer.Ordinal) { ["1"] = 0.5 },
+            };
+            var EffectOutput = System.IO.Path.Combine(TemporaryDirectory, "Renders", "PluginEffect.wav");
+            var EffectPlan = Plan with
+            {
+                Automation = Plan.Automation.Append(new CompiledAutomationLane(
+                    "Automation.ProbeEffect",
+                    "Bus.Master/Mixer/Inserts/Effect.Probe/PluginParameter/1",
+                    "Linear",
+                    [new CompiledAutomationPoint(0, 0.2), new CompiledAutomationPoint(Math.Min(Plan.LengthSamples, 4_096), 0.8)])).ToArray(),
+            };
+            var EffectRender = RenderService.RenderEffectAsync(
+                EffectPlan,
+                "Bus.Master",
+                new CompiledEffect("Effect.Probe", "Plugin", new Dictionary<string, double>(), Plugin: EffectBinding),
+                System.IO.Path.Combine(TemporaryDirectory, "Renders", "PluginTrack.wav"),
+                EffectOutput,
+                RenderResult.OutputFrames + 128,
+                new Dictionary<string, ProjectAsset>(),
+                512,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Equal(RenderResult.OutputFrames + 128, EffectRender.Response.OutputFrames);
+            Equal(32u, EffectRender.Response.Provenance!.ReportedLatencySamples);
+            Equal(128UL, EffectRender.Response.Provenance.Tail.RenderedSamples);
+            True(EffectRender.Response.Peak > 0.001f, "CLAP effect render was silent.");
+            True(File.Exists(EffectOutput), "CLAP effect output was not published.");
 
             BuildClapFixture(System.IO.Path.Combine(TemporaryDirectory, "Nan.clap"), "Nan");
             var NanScan = Service.ScanAsync(new PluginScanRequest("Fixture", "Nan.clap", "Clap"), CancellationToken.None).GetAwaiter().GetResult();

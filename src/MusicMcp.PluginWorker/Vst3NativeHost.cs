@@ -118,6 +118,44 @@ internal static class Vst3NativeHost
         }
     }
 
+    public static PluginRenderEffectResponse RenderEffect(PluginRenderEffectRequest Request)
+    {
+        ValidateRequest(Request.ProtocolVersion, Request.Operation, "RenderEffect", Request.Identity, Request.Module, Request.ModulePath);
+        var PackagePath = Request.PackagePath ?? Request.ModulePath;
+        ValidatePackagePath(PackagePath);
+        ValidatePackageHash(PackagePath, Request.Module);
+        if (!File.Exists(Request.InputPath) || !string.Equals(FileHash.GetSha256(Request.InputPath), Request.InputSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("VST3 effect input is missing or changed.");
+        if (File.Exists(Request.OutputPath)) throw new IOException("Effect output already exists.");
+        if (Request.StatePath is not null && (!File.Exists(Request.StatePath) || Request.State is null || !string.Equals(FileHash.GetSha256(Request.StatePath), Request.State.Sha256, StringComparison.OrdinalIgnoreCase))) throw new InvalidDataException("VST3 effect state is missing or changed.");
+        var RawInput = Request.OutputPath + $".{Guid.NewGuid():N}.input.raw";
+        var RawOutput = Request.OutputPath + $".{Guid.NewGuid():N}.output.raw";
+        try
+        {
+            ConvertWavToRaw(Request.InputPath, RawInput, Request.SampleRate, Request.InputFrames);
+            using var Bridge = NativeBridge.Load();
+            using (var EventFile = new FileStream(Request.ParameterEventStreamPath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan))
+            {
+                var Events = PluginEventCodec.Read(EventFile);
+                if (Events.SampleRate != Request.SampleRate) throw new InvalidDataException("Effect parameter event sample rate does not match the render request.");
+            }
+            var Json = ReadBoundedUtf8(Bridge.RenderEffect(PackagePath, GetClassId(Request.Identity), RawInput, Request.ParameterEventStreamPath, Request.StatePath, RawOutput,
+                SerializeParameters(Request.ParameterValues), SerializeTransport(Request.Transport), Request.SampleRate, Request.BlockSize, Request.InputFrames, Request.MaximumOutputFrames));
+            var Result = JsonSerializer.Deserialize<Vst3RenderResponse>(Json, PluginProtocolJson.CreateOptions()) ?? throw new InvalidDataException("VST3 bridge returned an empty effect response.");
+            if (!Result.Success) return new PluginRenderEffectResponse(Request.ProtocolVersion, Request.RequestId, false, null, 0, 0, null,
+                new PluginFailure(PluginFailureKind.ProcessingFailed, Result.Stage ?? "RenderEffect", Result.Message ?? "VST3 effect render failed."), PluginCompatibilityLevel.Failed, Result.RestartObservations ?? []);
+            ConvertRawToWav(RawOutput, Request.OutputPath, Request.SampleRate, Result.OutputFrames, unchecked((int)Request.Seed));
+            var Tail = new PluginTailReport(Result.ReportedTailSamples, Result.ObservedTailSamples, Result.RenderedTailSamples, Result.TerminationReason ?? "Unknown");
+            var Provenance = new PluginRenderProvenance(Request.Identity, Request.Module, Request.State?.Sha256, Result.ReportedLatencySamples, Tail, "BestEffort", PluginProtocolVersion.Current);
+            return new PluginRenderEffectResponse(Request.ProtocolVersion, Request.RequestId, true, FileHash.GetSha256(Request.OutputPath), Result.OutputFrames, Result.Peak,
+                Provenance, null, Result.Compatibility, Result.RestartObservations ?? []);
+        }
+        finally
+        {
+            if (File.Exists(RawInput)) File.Delete(RawInput);
+            if (File.Exists(RawOutput)) File.Delete(RawOutput);
+        }
+    }
+
     private static void ValidatePackagePath(string PackagePath)
     {
         if (string.IsNullOrWhiteSpace(PackagePath) || !Path.IsPathFullyQualified(PackagePath)) throw new InvalidDataException("VST3 PackagePath must be fully qualified.");
@@ -190,6 +228,21 @@ internal static class Vst3NativeHost
         }
     }
 
+    private static void ConvertWavToRaw(string InputPath, string RawPath, int SampleRate, long Frames)
+    {
+        using var Source = new WavBlockSource(InputPath);
+        if (Source.SampleRate != SampleRate || Source.Length != Frames) throw new InvalidDataException("VST3 effect input WAV dimensions do not match the request.");
+        using var Output = new BinaryWriter(new FileStream(RawPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024, FileOptions.SequentialScan));
+        var Left = new float[4096];
+        var Right = new float[4096];
+        for (long Start = 0; Start < Frames; Start += Left.Length)
+        {
+            var Count = (int)Math.Min(Left.Length, Frames - Start);
+            Source.ReadBlock(Start, Left.AsSpan(0, Count), Right.AsSpan(0, Count));
+            for (var Index = 0; Index < Count; Index++) { Output.Write(Left[Index]); Output.Write(Right[Index]); }
+        }
+    }
+
     private sealed record Vst3ScanResponse(bool Success, string? FactoryVendor, string? FactoryUrl, IReadOnlyList<Vst3Class>? Classes, string? Stage, string? Message);
     private sealed record Vst3Class(string ClassId, string Name, string? Vendor, string? Version, string? SdkVersion, IReadOnlyList<string>? SubCategories);
     private sealed record Vst3DescribeResponse(bool Success, IReadOnlyList<PluginParameterDescriptor>? Parameters, IReadOnlyList<PluginPortDescriptor>? AudioPorts,
@@ -207,12 +260,15 @@ internal static class Vst3NativeHost
         private readonly DescribeDelegate DescribeFunction;
         private readonly RenderDelegate RenderFunction;
 
-        private NativeBridge(IntPtr HandleValue, ScanDelegate ScanValue, DescribeDelegate DescribeValue, RenderDelegate RenderValue)
+        private readonly RenderEffectDelegate RenderEffectFunction;
+
+        private NativeBridge(IntPtr HandleValue, ScanDelegate ScanValue, DescribeDelegate DescribeValue, RenderDelegate RenderValue, RenderEffectDelegate RenderEffectValue)
         {
             Handle = HandleValue;
             ScanFunction = ScanValue;
             DescribeFunction = DescribeValue;
             RenderFunction = RenderValue;
+            RenderEffectFunction = RenderEffectValue;
         }
 
         public static NativeBridge Load()
@@ -228,8 +284,10 @@ internal static class Vst3NativeHost
                 var Entry = NativeLibrary.GetExport(Handle, "MmVst3Scan");
                 var DescribeEntry = NativeLibrary.GetExport(Handle, "MmVst3Describe");
                 var RenderEntry = NativeLibrary.GetExport(Handle, "MmVst3Render");
+                var RenderEffectEntry = NativeLibrary.GetExport(Handle, "MmVst3RenderEffect");
                 return new NativeBridge(Handle, Marshal.GetDelegateForFunctionPointer<ScanDelegate>(Entry),
-                    Marshal.GetDelegateForFunctionPointer<DescribeDelegate>(DescribeEntry), Marshal.GetDelegateForFunctionPointer<RenderDelegate>(RenderEntry));
+                    Marshal.GetDelegateForFunctionPointer<DescribeDelegate>(DescribeEntry), Marshal.GetDelegateForFunctionPointer<RenderDelegate>(RenderEntry),
+                    Marshal.GetDelegateForFunctionPointer<RenderEffectDelegate>(RenderEffectEntry));
             }
             catch
             {
@@ -244,6 +302,9 @@ internal static class Vst3NativeHost
         public IntPtr Render(string PackagePath, string ClassId, string EventPath, string? StatePath, string RawOutputPath, string ParameterValues, string Transport,
             int SampleRate, int BlockSize, long MusicalLengthSamples, long MaximumTailSamples) =>
             RenderFunction(PackagePath, ClassId, EventPath, StatePath, RawOutputPath, ParameterValues, Transport, SampleRate, BlockSize, MusicalLengthSamples, MaximumTailSamples);
+        public IntPtr RenderEffect(string PackagePath, string ClassId, string RawInputPath, string EventPath, string? StatePath, string RawOutputPath, string ParameterValues, string Transport,
+            int SampleRate, int BlockSize, long InputFrames, long MaximumOutputFrames) =>
+            RenderEffectFunction(PackagePath, ClassId, RawInputPath, EventPath, StatePath, RawOutputPath, ParameterValues, Transport, SampleRate, BlockSize, InputFrames, MaximumOutputFrames);
         public void Dispose() => NativeLibrary.Free(Handle);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -257,5 +318,10 @@ internal static class Vst3NativeHost
             [MarshalAs(UnmanagedType.LPUTF8Str)] string EventPath, [MarshalAs(UnmanagedType.LPUTF8Str)] string? StatePath,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string RawOutputPath, [MarshalAs(UnmanagedType.LPUTF8Str)] string ParameterValues,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string Transport, int SampleRate, int BlockSize, long MusicalLengthSamples, long MaximumTailSamples);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate IntPtr RenderEffectDelegate([MarshalAs(UnmanagedType.LPUTF8Str)] string PackagePath, [MarshalAs(UnmanagedType.LPUTF8Str)] string ClassId,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string RawInputPath, [MarshalAs(UnmanagedType.LPUTF8Str)] string EventPath, [MarshalAs(UnmanagedType.LPUTF8Str)] string? StatePath,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string RawOutputPath, [MarshalAs(UnmanagedType.LPUTF8Str)] string ParameterValues,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string Transport, int SampleRate, int BlockSize, long InputFrames, long MaximumOutputFrames);
     }
 }

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://musicmcp.local/schema/project-0.6.json",
+  "title": "MusicMCP Project 0.6",
+  "description": "Canonical schema 0.6 adds approved CLAP/VST3 insert effects, bypass, and wet/dry mix.",
+  "$ref": "https://musicmcp.local/schema/project-0.5.json"
+}

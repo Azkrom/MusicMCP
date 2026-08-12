@@ -1,13 +1,23 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://musicmcp.local/schema/project-0.5.json",
-  "title": "MusicMCP Project 0.5",
+  "title": "MusicMCP Project 0.5/0.6 shared structural schema",
   "type": "object",
   "additionalProperties": false,
   "required": ["SchemaVersion", "ProjectId", "TempoMap", "MeterMap", "Patterns", "Tracks", "RenderProfiles"],
+  "allOf": [
+    {
+      "if": {
+        "required": ["$Schema"],
+        "properties": { "$Schema": { "const": "https://musicmcp.local/schema/project-0.6.json" } }
+      },
+      "then": { "properties": { "SchemaVersion": { "const": "0.6.0" } } },
+      "else": { "properties": { "SchemaVersion": { "const": "0.5.0" } } }
+    }
+  ],
   "properties": {
     "$Schema": { "type": "string" },
-    "SchemaVersion": { "const": "0.5.0" },
+    "SchemaVersion": { "enum": ["0.5.0", "0.6.0"] },
     "ProjectId": { "$ref": "#/$defs/Id" },
     "Metadata": {
       "type": "object",
@@ -180,9 +190,12 @@
       "properties": {
         "Id": { "$ref": "#/$defs/Id" },
         "Type": {
-          "enum": ["Builtin.Gain", "Builtin.Eq3", "Builtin.LowPass", "Builtin.HighPass", "Builtin.Compressor", "Builtin.Delay", "Builtin.RoomReverb", "Builtin.PeakLimiter"]
+          "enum": ["Builtin.Gain", "Builtin.Eq3", "Builtin.LowPass", "Builtin.HighPass", "Builtin.Compressor", "Builtin.Delay", "Builtin.RoomReverb", "Builtin.PeakLimiter", "Plugin"]
         },
-        "Parameters": { "type": "object", "additionalProperties": { "type": "number" } }
+        "Parameters": { "type": "object", "additionalProperties": { "type": "number" } },
+        "Bypass": { "type": "boolean" },
+        "Mix": { "type": "number", "minimum": 0, "maximum": 1 },
+        "Plugin": { "anyOf": [{ "$ref": "#/$defs/PluginBinding" }, { "type": "null" }] }
       }
     },
     "Send": {
