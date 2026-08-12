@@ -1,85 +1,187 @@
 # MusicMCP
 
-MusicMCP is a local-first structured music compiler and agent-controlled rendering service. The engine implements strict project loading, exact arrangement compilation, SoundFont and sample rendering, a deterministic mixer graph, built-in effects, automation, stems, analysis, and CLI commands. The agent-loop milestone adds an official stdio MCP server, safe batch edits, bounded inspection, and persistent render jobs.
+MusicMCP is a local-first music composition and rendering engine designed for AI agents. An agent edits structured song data and calls high-level MCP tools; MusicMCP deterministically compiles the project into audio, MIDI, stems, interchange files, and measurable analysis.
 
-## Requirements
+It is not a traditional DAW and the AI does not generate raw audio. Songs remain human-readable, Git-friendly project files while renderers can improve independently.
 
-- .NET SDK 10.0.201 or a compatible newer 10.0 feature band.
-- FluidSynth 2.x for SoundFont rendering. It is not required for projects using only the built-in synth.
-- A legally usable SF2/SF3 SoundFont. Copy it to `examples/Phase1/Assets/SoundFonts/Preview.sf2`, or update the example asset path and optional SHA-256.
-- FFmpeg is optional and used only for FLAC and EBU-style loudness measurements.
+## What you can do
 
-## Build and verify
+- Ask Codex to create or revise complete structured songs.
+- Render WAV masters, tracks, buses, and stems locally.
+- Use FluidSynth with SF2/SF3 SoundFonts, built-in synths, or layered WAV samples.
+- Write notes, chords, drums, sections, tempo changes, automation, effects, sends, and mixer settings.
+- Import and export MIDI, MusicXML, and DAWproject data within documented preservation limits.
+- Inspect loudness, peaks, clipping, silence, stereo balance, spectrum, onset density, and sections.
+- Keep exact project, asset, renderer, tool, and output hashes in render manifests.
 
-```powershell
-dotnet restore MusicMCP.slnx
-dotnet build MusicMCP.slnx --no-restore --disable-build-servers
-dotnet build-server shutdown
-dotnet run --project tests/MusicMcp.Tests --no-build
-dotnet run --project tests/MusicMcp.McpSmoke --no-build --no-restore -- "$PWD"
+## Fastest setup: Windows release
+
+### 1. Install prerequisites
+
+Required:
+
+- [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)
+- Codex desktop, CLI, or IDE extension
+
+Optional:
+
+- [FluidSynth](https://www.fluidsynth.org/) for SoundFont instruments
+- [FFmpeg](https://ffmpeg.org/) for FLAC export and EBU-style loudness analysis
+
+The built-in and wavetable synths work without FluidSynth or a SoundFont.
+
+### 2. Download and extract MusicMCP
+
+Download the Windows framework-dependent ZIP from the [latest release](https://github.com/gmoddev/MusicMCP/releases/latest), then extract it to a stable folder such as `C:\Tools\MusicMCP`.
+
+The extracted directory contains:
+
+```text
+MusicMCP/
+  Server/
+  PluginWorker/
+  Cli/
+  examples/
+  schemas/
+  docs/
 ```
 
-## CLI
+### 3. Choose a music workspace
+
+MusicMCP intentionally restricts every project and asset path to one configured root. Create a directory for agent-controlled music projects:
 
 ```powershell
-dotnet run --project src/MusicMcp.Cli -- Inspect examples/Phase1/Project.json
-dotnet run --project src/MusicMcp.Cli -- Validate examples/Phase1/Project.json
-dotnet run --project src/MusicMcp.Cli -- ExportMidi examples/Phase1/Project.json .build_output/Phase1.mid
-dotnet run --project src/MusicMcp.Cli -- Render examples/Phase1/Project.json .build_output/Phase1 --FluidSynth C:\path\to\fluidsynth.exe
-dotnet run --project src/MusicMcp.Cli -- Render examples/BuiltinSynth/Project.json .build_output/BuiltinSynth
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File examples/LayeredSampler/GenerateAssets.ps1
-dotnet run --project src/MusicMcp.Cli -- Render examples/LayeredSampler/Project.json .build_output/LayeredSampler
-dotnet run --project src/MusicMcp.Cli -- Analyze .build_output/Phase1/Master.wav --Project examples/Phase1/Project.json
-dotnet run --project src/MusicMcp.Cli -- Catalog examples/Phase1/Project.json
-dotnet run --project src/MusicMcp.Cli -- InspectAudioAssets examples/LayeredSampler/Project.json --Maximum 8
-dotnet run --project src/MusicMcp.Cli -- InspectSfz examples/LayeredSampler/Project.json Instrument.sfz --Maximum 16
-dotnet run --project src/MusicMcp.Cli -- ExportInterchange examples/Phase2/Project.json MusicXml .build_output/Phase2.musicxml
-dotnet run --project src/MusicMcp.Cli -- ExportInterchange examples/Phase2/Project.json DawProject .build_output/Phase2.dawproject
+New-Item -ItemType Directory -Force C:\MusicProjects
 ```
 
-## Phase-two demonstration
+Do not use your home directory or an entire drive as the root.
 
-Prepare the ignored local assets using a SoundFont you are licensed to use:
+### 4. Register the MCP server with Codex
+
+Open PowerShell in the extracted MusicMCP directory:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File examples\Phase2\GenerateAssets.ps1 `
-  -SoundFontPath C:\path\to\your\SoundFont.sf2
+$MusicMcpHome = (Get-Location).Path
+$ProjectRoot = 'C:\MusicProjects'
+$ServerDll = Join-Path $MusicMcpHome 'Server\MusicMcp.Server.dll'
+$WorkerDll = Join-Path $MusicMcpHome 'PluginWorker\MusicMcp.PluginWorker.dll'
+
+$ServerArgs = @(
+  $ServerDll,
+  '--ProjectRoot', $ProjectRoot,
+  '--PluginWorker', $WorkerDll
+)
+
+$FluidSynth = Get-Command fluidsynth -ErrorAction SilentlyContinue
+if ($FluidSynth) {
+  $ServerArgs += @('--FluidSynth', $FluidSynth.Source)
+}
+
+$Ffmpeg = Get-Command ffmpeg -ErrorAction SilentlyContinue
+if ($Ffmpeg) {
+  $ServerArgs += @('--Ffmpeg', $Ffmpeg.Source)
+}
+
+codex mcp add MusicMcp -- dotnet @ServerArgs
 ```
 
-Render the complete 16-bar song:
+Restart Codex after registration. Codex desktop, CLI, and the IDE extension share the same MCP configuration. In Codex CLI, run `codex mcp list` or use `/mcp` to verify that `MusicMcp` is active.
+
+If `codex mcp add` is unavailable, add the equivalent entry to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.MusicMcp]
+command = "dotnet"
+args = [
+  "C:\\Tools\\MusicMCP\\Server\\MusicMcp.Server.dll",
+  "--ProjectRoot", "C:\\MusicProjects",
+  "--PluginWorker", "C:\\Tools\\MusicMCP\\PluginWorker\\MusicMcp.PluginWorker.dll",
+  "--FluidSynth", "C:\\path\\to\\fluidsynth.exe"
+]
+startup_timeout_sec = 30
+tool_timeout_sec = 300
+enabled = true
+```
+
+Remove the final `--FluidSynth` pair when FluidSynth is not installed.
+
+## First project with Codex
+
+After restarting Codex, try:
+
+> Use the MusicMcp tools to create `FirstSong/Project.json` inside the configured project root. Make a 16-bar instrumental with intro, verse, chorus, and outro using only WavetableSynth instruments. Validate it, render a preview, analyze the result, and tell me where the master WAV was written.
+
+A typical agent workflow is:
+
+```text
+Create or inspect project
+        ↓
+Write notes, chords, drums, and arrangement
+        ↓
+Validate render bindings and assets
+        ↓
+Start render and wait on the explicit job ID
+        ↓
+Inspect objective audio analysis
+        ↓
+Revise composition or mix and render again
+```
+
+The analysis reports measurable characteristics; it does not pretend to determine whether music is artistically good.
+
+## Manual server check
+
+To confirm that the published server starts correctly, run it directly. It should wait silently for MCP messages until you press Ctrl+C.
 
 ```powershell
-dotnet run --project src\MusicMcp.Cli -- Render `
-  examples\Phase2\Project.json `
-  .build_output\Phase2 `
-  --FluidSynth C:\path\to\fluidsynth.exe
+dotnet .\Server\MusicMcp.Server.dll `
+  --ProjectRoot C:\MusicProjects `
+  --PluginWorker .\PluginWorker\MusicMcp.PluginWorker.dll
 ```
 
-Render only the chorus:
+Add `--FluidSynth C:\path\to\fluidsynth.exe` and `--Ffmpeg C:\path\to\ffmpeg.exe` when installed.
+
+## SoundFonts and samples
+
+MusicMCP never bundles third-party instrument content.
+
+- For an asset-free start, ask the agent to use `BuiltinSynth` or `WavetableSynth`.
+- For SoundFont rendering, install FluidSynth and place a legally usable `.sf2` or `.sf3` file inside the configured project root.
+- For layered instruments, place WAV samples inside the project and use sampler-map or bounded SFZ import tools.
+- Declare asset source and license metadata in the project whenever practical.
+
+Paths outside the configured project root, `..` traversal, and symbolic-link/junction escapes are rejected.
+
+## Main MCP capabilities
+
+The server exposes 28 high-level tools, grouped roughly as follows:
+
+- Project: create, inspect, validate, and apply atomic batch edits.
+- Composition: bulk notes/drums, chord materialization, and deterministic transforms.
+- Instruments/assets: catalogs, audio inspection, sampler-map generation, and bounded SFZ import.
+- Interchange: MIDI, MusicXML, and DAWproject inspection/import/export.
+- Rendering: persistent start/get/cancel jobs, immutable outputs, stems, and cache management.
+- Analysis: peak, RMS, loudness-related, spectral, stereo, silence, onset, and section measurements.
+- Plugins: isolated static CLAP/VST3 inspection and capability reporting.
+
+`PluginInspect` does not load or execute third-party plugin DSP. Actual CLAP/VST3 hosting remains future work.
+
+## CLI usage
+
+The release includes a standalone CLI for diagnostics and non-agent workflows:
 
 ```powershell
-dotnet run --project src\MusicMcp.Cli -- Render `
-  examples\Phase2\Project.json `
-  .build_output\Phase2Chorus `
-  --FluidSynth C:\path\to\fluidsynth.exe `
-  --Section Section.Chorus
+dotnet .\Cli\MusicMcp.Cli.dll Inspect C:\MusicProjects\FirstSong\Project.json
+dotnet .\Cli\MusicMcp.Cli.dll Validate C:\MusicProjects\FirstSong\Project.json
+dotnet .\Cli\MusicMcp.Cli.dll Render C:\MusicProjects\FirstSong\Project.json C:\MusicProjects\FirstSong\Renders\Preview
+dotnet .\Cli\MusicMcp.Cli.dll Analyze C:\MusicProjects\FirstSong\Renders\Preview\Master.wav --Project C:\MusicProjects\FirstSong\Project.json
 ```
 
-Add `--Flac --Ffmpeg C:\path\to\ffmpeg.exe --Loudness` for FLAC and the optional FFmpeg loudness pass. Output directories are immutable: choose a new directory for every render.
+Run the CLI without arguments to see the complete command list.
 
-The three-minute/16-track scalability fixture can be compiled and estimated without producing nearly a gigabyte of stems:
+## Build from source
 
-```powershell
-dotnet run --project src\MusicMcp.Cli -- Benchmark examples\Benchmark16\Project.json --Iterations 20
-```
-
-Commands and public data properties intentionally use PascalCase. Logs use scoped prefixes such as `[MusicMcp:Renderer]`.
-
-## MCP server
-
-### Install for Codex on Windows
-
-Clone the repository, build it, and publish the two local host processes into the ignored `.musicmcp/Host` directory:
+Source builds require the .NET 10 SDK:
 
 ```powershell
 git clone https://github.com/gmoddev/MusicMCP.git
@@ -88,63 +190,75 @@ Set-Location MusicMCP
 dotnet restore MusicMCP.slnx
 dotnet build MusicMCP.slnx --configuration Release --no-restore --disable-build-servers
 dotnet build-server shutdown
+dotnet run --project tests\MusicMcp.Tests --configuration Release --no-build
+dotnet run --project tests\MusicMcp.McpSmoke --configuration Release --no-build -- "$PWD"
+```
+
+Publish local MCP host binaries:
+
+```powershell
 dotnet publish src\MusicMcp.Server --configuration Release --no-build --output .musicmcp\Host\Server
 dotnet publish src\MusicMcp.PluginWorker --configuration Release --no-build --output .musicmcp\Host\PluginWorker
+dotnet publish src\MusicMcp.Cli --configuration Release --no-build --output .musicmcp\Host\Cli
+dotnet build-server shutdown
 ```
 
-Register the published STDIO server with Codex. `ProjectRoot` is the filesystem boundary the MCP tools may access. This example restricts it to the cloned repository:
+Register the resulting DLLs using the same `codex mcp add` structure shown above.
+
+## Troubleshooting
+
+### Codex does not show MusicMcp
+
+- Restart Codex after changing MCP configuration.
+- Check `codex mcp list` or `/mcp`.
+- Confirm every DLL path in `config.toml` exists.
+- Run the manual server check and inspect stderr.
+
+### SoundFont projects fail to render
+
+- Confirm `fluidsynth --version` works.
+- Verify the configured executable path.
+- Keep the SoundFont inside the project root and declare it as a project asset.
+- Confirm its optional SHA-256 matches the file.
+
+### A path is rejected
+
+All MCP project and asset paths must resolve inside `ProjectRoot`. Move the file into that workspace rather than widening the root to a home directory or drive.
+
+### A render output directory already exists
+
+Render outputs are immutable by design. Choose a new output directory or let the agent start a new render job.
+
+### Build-related dotnet processes remain
 
 ```powershell
-$MusicMcpRoot = (Get-Location).Path
-$ServerDll = Join-Path $MusicMcpRoot '.musicmcp\Host\Server\MusicMcp.Server.dll'
-$WorkerDll = Join-Path $MusicMcpRoot '.musicmcp\Host\PluginWorker\MusicMcp.PluginWorker.dll'
-$FluidSynth = (Get-Command fluidsynth -ErrorAction Stop).Source
-
-codex mcp add MusicMcp -- dotnet $ServerDll `
-  --ProjectRoot $MusicMcpRoot `
-  --FluidSynth $FluidSynth `
-  --PluginWorker $WorkerDll
+dotnet build-server shutdown
 ```
 
-Restart Codex after registration. In Codex CLI, use `codex mcp list` or `/mcp` to verify that `MusicMcp` is active. The Codex desktop app, CLI, and IDE extension share the same local MCP configuration.
+Running MusicMCP server processes are expected while Codex is connected; compiler/MSBuild server processes are not required after a build completes.
 
-To run the server manually for diagnostics:
+## Architecture and format documentation
 
-```powershell
-dotnet $ServerDll --ProjectRoot $MusicMcpRoot --FluidSynth $FluidSynth --PluginWorker $WorkerDll
-```
+- [Technical design](docs/TechnicalDesign.md)
+- [Streaming renderer and filesystem security](docs/Phase4StreamingAndSecurity.md)
+- [Musical composition capabilities](docs/Phase5MusicalCapability.md)
+- [Renderer adapters](docs/Phase6RendererAdapters.md)
+- [Layered sampler](docs/Phase8LayeredSampler.md)
+- [Sampler authoring](docs/Phase9SamplerAuthoring.md)
+- [MusicXML and DAWproject interchange](docs/Phase10Interchange.md)
+- [Band-limited resampling](docs/Phase11Resampling.md)
+- [Bounded interchange import](docs/Phase12InterchangeImport.md)
+- [Wavetable synth](docs/Phase13WavetableSynth.md)
+- [Isolated plugin worker](docs/Phase14PluginWorker.md)
 
-FFmpeg is optional. If installed, append `--Ffmpeg (Get-Command ffmpeg).Source` to both the registration and manual-start commands to enable FLAC export and EBU-style loudness analysis.
+## Current limitations
 
-The server exposes 28 tools: `ProjectCreate`, `ProjectInspect`, `ProjectValidate`, `ProjectApply`, `MusicWrite`, `ChordWrite`, `MusicTransform`, `CatalogSearch`, `AudioAssetInspect`, `InstrumentCatalog`, `SamplerMapGenerate`, `SfzInspect`, `SfzImport`, `InterchangeCapabilities`, `InterchangeExport`, `InterchangeImportInspect`, `InterchangeImport`, `PluginHostCapabilities`, `PluginInspect`, `MidiInspect`, `MidiImport`, `MidiExport`, `RenderStart`, `RenderGet`, `RenderCancel`, `CacheInspect`, `CachePrune`, and `AudioAnalyze`. See [the agent-loop implementation guide](docs/Phase3Implementation.md), [the musical-capability guide](docs/Phase5MusicalCapability.md), [the renderer-adapter guide](docs/Phase6RendererAdapters.md), [the incremental-rendering guide](docs/Phase7IncrementalRendering.md), [the layered-sampler guide](docs/Phase8LayeredSampler.md), [the sampler-authoring guide](docs/Phase9SamplerAuthoring.md), [the interchange guide](docs/Phase10Interchange.md), and the Phase 11–14 guides in `docs/`.
+- No recording or live audio input.
+- No time stretching.
+- No complete lossless round-trip for every MusicXML or DAWproject concept.
+- No execution or audio processing through third-party CLAP/VST3 plugins yet.
+- Numerical analysis cannot judge subjective musical quality.
 
-## Implemented phase-two surface
+## License
 
-- Instrument and semantic drum tracks through FluidSynth.
-- Project-local WAV clips with deterministic linear resampling, fades, placement, and gain.
-- Acyclic tracks/sends/buses/master routing with track and bus stems.
-- Gain, three-band EQ, low/high-pass, compressor, delay, room reverb, and peak limiter.
-- Linear/step volume and pan automation.
-- 16/24-bit PCM with seeded TPDF dither or 32-bit float WAV.
-- Optional FFmpeg FLAC and loudness measurement.
-- Peak/RMS/crest/DC/clipping/silence/stereo/spectral/onset and per-section analysis.
-- Full, bar-range, and named-section audio renders.
-- Asset catalog inspection and deterministic render manifests.
-- Block-streamed source reading, effects, routing, master/stem writing, and analysis with a song-length-independent working-set estimate.
-- Centralized project filesystem containment that rejects symbolic-link, junction, and other reparse-point traversal.
-- Streaming SHA-256 for SoundFonts, samples, tools, and rendered outputs.
-- Deterministic chord materialization with inversions, slash bass, close/open voicing, bounded ranges, and optional voice leading.
-- Selection-aware quantize, pitch inversion, transpose, velocity scaling, seeded humanization, and repetition.
-- Bounded project-local MIDI inspection and exact note-stream import into patterns.
-- Renderer-neutral instrument sessions with FluidSynth and asset-free built-in synth adapters.
-- Five deterministic built-in synth presets with ADSR, filtering, detuning, stereo spread, tuning, and bounded polyphony.
-- Schema 0.3 logical articulations and sampler zone maps, with direct compatibility for existing schema 0.1 and 0.2 projects.
-- Exact project snapshots in immutable render outputs, with snapshot and renderer-binary hashes in manifests.
-- Project-local content-addressed instrument caching with verified hits, concurrent single-flight publication, precise invalidation, inspection, and dry-run-safe pruning.
-- Block-streamed layered sample instruments with key/velocity zones, articulations, round robins, choke groups, pitch mapping, forward loops, ADSR, and bounded polyphony.
-- Bounded WAV inspection, deterministic bulk zone generation, and secure import of a documented SFZ subset into ordinary schema 0.3 sampler maps.
-- Deterministic MusicXML 4.0 and DAWproject 1.0 exports with revision-bound atomic publication and explicit machine-readable loss reports.
-
-Current vertical slices include streaming rendering/mixing, deterministic SoundFont and native synthesis, layered sample instruments, secure sampler authoring, MusicXML/DAWproject export and bounded import, band-limited sample-rate conversion, a mip-selected wavetable synth, and an isolated non-loading CLAP/VST3 inspection worker. See `docs/Phase11Resampling.md` through `docs/Phase14PluginWorker.md` for the newest boundaries and deliberate deferrals.
-
-Time stretching, recording, arbitrary imported wavetable assets, complete interchange round-tripping, and actual third-party plugin DSP hosting remain future work. `PluginInspect` performs static discovery in a worker process; it does not load or execute the candidate plugin.
+No open-source license has been selected yet. Public availability alone does not grant permission to copy, modify, or redistribute the code beyond rights provided by applicable law.
