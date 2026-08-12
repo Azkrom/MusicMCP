@@ -323,4 +323,10 @@ public sealed record RenderJobStatus(
     RenderOutcome? Outcome = null,
     string? Error = null);
 
-public sealed record RenderServerOptions(string FluidSynthExecutable, string? FfmpegExecutable, string? PluginWorkerExecutable = null);
+public sealed record PluginRootOption(string Id, string Path);
+
+public sealed record RenderServerOptions(
+    string FluidSynthExecutable,
+    string? FfmpegExecutable,
+    string? PluginWorkerExecutable = null,
+    IReadOnlyList<PluginRootOption>? PluginRoots = null);

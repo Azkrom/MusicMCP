@@ -856,13 +856,15 @@ Plugin hosting is feasible but should not be in the MVP’s trust or reproducibi
 
 ### Recommended worker design
 
-Build `MusicMcp.PluginWorker` in C++ as a separate executable after the MVP. Start with CLAP and add VST3 directly from their permissive SDKs. Communicate over a versioned local IPC protocol using shared-memory audio blocks or job files. The worker owns plugin discovery, instantiation, state, automation translation, offline processing, latency/tail reporting, and crash reporting.
+Phase 14B now implements a versioned `MusicMcp.PluginProtocol` and real CLAP descriptor discovery in a disposable worker process. The current worker uses a compact managed C ABI bridge; its protocol, project identity, and lock files do not depend on that implementation. A native C++ worker remains a valid later replacement when full processing makes direct SDK integration worthwhile. Add VST3 through the MIT SDK after its factory/class enumeration passes the same contract and adversarial fixtures.
+
+Scanning, describing, and rendering are separate protocol operations. `ScanModule` loads a module only long enough to enumerate stable descriptors. `DescribePlugin` instantiates one approved class to collect parameter, state, port, latency, tail, and offline-render capabilities. `RenderInstrument` restores opaque state, consumes canonical sample-indexed events, renders bounded float audio, rejects non-finite samples, compensates latency, and returns structured provenance. Phase 14C exposes this as revision-bound `PluginTrackRender`; complete mixer-graph integration follows with project-schema plugin bindings.
 
 Never load third-party plugins into the MCP process. Scan only user-approved directories, one plugin per disposable scan process, with deadlines, memory limits, and a quarantine database. During render, use at least one worker per track graph so a crash can identify the failing chain. Disable network where the OS sandbox permits it.
 
 ### Project representation
 
-Store stable plugin format ID, vendor/plugin UID, expected version range, binary hash policy, state blob asset, stable parameter IDs, and a human-readable parameter snapshot. Never store only a filesystem path or parameter index. A local lock resolves the UID to an approved binary.
+Store stable plugin format ID, plugin/class UID, expected version, module SHA-256, descriptor SHA-256, platform, architecture, state blob asset, stable parameter IDs, explicit plain/normalized value encoding, and a human-readable parameter snapshot. Never store only a filesystem path or parameter index. The tracked `PluginDependencies.lock.json` records exact approvals; the ignored `.musicmcp/PluginLocations.local.json` resolves hashes to machine-local paths.
 
 ### Real limitations
 

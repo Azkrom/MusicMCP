@@ -2,6 +2,8 @@ using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.IO.Compression;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 using Melanchall.DryWetMidi.Core;
 using MusicMcp.Analysis;
@@ -14,6 +16,7 @@ using MusicMcp.IO;
 using MusicMcp.Interchange;
 using MusicMcp.Midi;
 using MusicMcp.ProjectModel;
+using MusicMcp.PluginProtocol;
 using MusicMcp.Renderers.Samples;
 using MusicMcp.Renderers.Builtin;
 using MusicMcp.Renderers.LayeredSampler;
@@ -58,6 +61,8 @@ public static class Program
             ("MusicXML and DAWproject exports are deterministic and report conversion loss", TestInterchangeExport),
             ("MusicXML and DAWproject imports are bounded, deterministic, and explicit about loss", TestInterchangeImport),
             ("Plugin discovery is isolated, hash-pinned, and non-loading", TestPluginInspection),
+            ("Plugin event protocol is canonical and round-trips", TestPluginEventProtocol),
+            ("CLAP scan enumerates deterministic identities and requires exact approval", TestClapScan),
             ("Agent mutations are atomic, revisioned, and workspace-contained", TestAgentMutations),
             ("Workspace containment rejects reparse-point escapes", TestReparseBoundary),
         };
@@ -1393,10 +1398,198 @@ public static class Program
             Equal("PE", Result.BinaryFormat);
             Equal(64, Result.Sha256.Length);
             True(Result.EntryPointMarkerFound, "Worker did not identify the CLAP entry-point marker.");
-            True(!Service.GetCapabilities().LoadsPlugins, "Discovery slice incorrectly claims to load plugins.");
+            True(Service.GetCapabilities().LoadsPluginsDuringScan, "Capabilities did not disclose that dynamic scanning loads plugin code.");
             Throws<InvalidDataException>(() => Service.InspectAsync(new PluginInspectRequest("Probe.clap", "Clap", new string('0', 64)), CancellationToken.None).GetAwaiter().GetResult());
         }
         finally { Directory.Delete(TemporaryDirectory, true); }
+    }
+
+    private static void TestPluginEventProtocol()
+    {
+        var Events = new PluginEventStream(48_000,
+        [
+            new PluginEvent(512, 3, PluginEventType.NoteOn, PluginEventFlags.None, [60, 100]),
+            new PluginEvent(512, 2, PluginEventType.ParameterValue, PluginEventFlags.None, [1, 2, 3, 4]),
+            new PluginEvent(512, 1, PluginEventType.NoteOff, PluginEventFlags.None, [60]),
+            new PluginEvent(256, 0, PluginEventType.Midi, PluginEventFlags.DontRecord, [0x90, 0x30, 0x70]),
+        ]);
+        using var Buffer = new MemoryStream();
+        PluginEventCodec.Write(Buffer, Events);
+        Buffer.Position = 0;
+        var RoundTrip = PluginEventCodec.Read(Buffer);
+        Equal(48_000u, RoundTrip.SampleRate);
+        Equal(4, RoundTrip.Events.Count);
+        Equal(PluginEventType.Midi, RoundTrip.Events[0].Type);
+        Equal(PluginEventType.NoteOff, RoundTrip.Events[1].Type);
+        Equal(PluginEventType.ParameterValue, RoundTrip.Events[2].Type);
+        Equal(PluginEventType.NoteOn, RoundTrip.Events[3].Type);
+        Throws<InvalidDataException>(() => PluginEventCodec.Write(new MemoryStream(), new PluginEventStream(48_000,
+        [
+            new PluginEvent(0, 1, PluginEventType.NoteOn, PluginEventFlags.None, []),
+            new PluginEvent(1, 1, PluginEventType.NoteOff, PluginEventFlags.None, []),
+        ])));
+    }
+
+    private static void TestClapScan()
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+        {
+            Console.WriteLine("[MusicMcp:Tests] SKIP deterministic CLAP fixture currently targets Windows x64.");
+            return;
+        }
+
+        var VsWhere = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer", "vswhere.exe");
+        if (!File.Exists(VsWhere))
+        {
+            Console.WriteLine("[MusicMcp:Tests] SKIP Visual C++ fixture compiler is unavailable.");
+            return;
+        }
+
+        var TemporaryDirectory = GetTemporaryDirectory();
+        try
+        {
+            var Worker = System.IO.Path.Combine(GetRepositoryRoot(), "src", "MusicMcp.PluginWorker", "bin", "Release", "net10.0", "MusicMcp.PluginWorker.dll");
+            True(File.Exists(Worker), "Built plugin worker was not found.");
+            var PluginPath = System.IO.Path.Combine(TemporaryDirectory, "Probe.clap");
+            BuildClapFixture(PluginPath, "Stable");
+
+            var Options = new RenderServerOptions("fluidsynth", null, Worker, [new PluginRootOption("Fixture", TemporaryDirectory)]);
+            var Service = new PluginInspectionService(new ProjectWorkspace(TemporaryDirectory), Options);
+            var First = Service.ScanAsync(new PluginScanRequest("Fixture", "Probe.clap", "Clap"), CancellationToken.None).GetAwaiter().GetResult();
+            True(First.Success && First.Result is not null, $"CLAP fixture scan failed: {First.Failure?.Kind} {First.Failure?.Message}");
+            var FirstResult = First.Result!;
+            Equal(2, FirstResult.Plugins.Count);
+            True(FirstResult.Plugins.All(Item => !Item.ApprovedForRendering), "An unapproved scan was incorrectly approved for rendering.");
+            True(FirstResult.Plugins.Select(Item => Item.Descriptor.Identity.PluginId).SequenceEqual(new[] { "org.musicmcp.fixture.instrument", "org.musicmcp.fixture.effect" }), "CLAP descriptors did not preserve factory order.");
+            True(FirstResult.Plugins.All(Item => Item.Descriptor.DescriptorSha256.Length == 64), "CLAP descriptor hash is missing.");
+            True(File.Exists(System.IO.Path.Combine(TemporaryDirectory, ".musicmcp", "PluginLocations.local.json")), "Successful scan did not update the local location map.");
+
+            var DependencyEntries = FirstResult.Plugins.Select(Item => new PluginDependencyEntry(
+                Item.Descriptor.Identity,
+                new PluginModuleIdentity(
+                    FirstResult.Module.ModuleSha256,
+                    Item.Descriptor.DescriptorSha256,
+                    FirstResult.Module.Platform,
+                    FirstResult.Module.Architecture),
+                Item.Descriptor.Version)).ToArray();
+            File.WriteAllText(
+                System.IO.Path.Combine(TemporaryDirectory, PluginDependencyStore.LockFileName),
+                JsonSerializer.Serialize(new PluginDependencyLock(PluginProtocolVersion.Current, DependencyEntries), PluginProtocolJson.CreateOptions(true)));
+            var Approved = Service.ScanAsync(new PluginScanRequest("Fixture", "Probe.clap", "Clap", FirstResult.Module.ModuleSha256), CancellationToken.None).GetAwaiter().GetResult();
+            True(Approved.Success && Approved.Result!.AllPluginsApprovedForRendering, "Exact dependency entries were not recognized as approved.");
+
+            var Describe = Service.DescribeAsync(new PluginDescribeRequest("Fixture", "Probe.clap", "Clap", "org.musicmcp.fixture.instrument", FirstResult.Module.ModuleSha256, "States/Default.clapstate"), CancellationToken.None).GetAwaiter().GetResult();
+            True(Describe.Success && Describe.Result is not null, $"CLAP fixture description failed: {Describe.Failure?.Kind} {Describe.Failure?.Message}");
+            var Description = Describe.Result!;
+            Equal(1, Description.Parameters.Count);
+            Equal("Gain", Description.Parameters[0].Name);
+            Equal(PluginValueEncoding.Plain, Description.Parameters[0].ValueEncoding);
+            True(Description.SupportsState && Description.CapturedState is not null, "CLAP state support or capture was not reported.");
+            Equal(32u, Description.ReportedLatencySamples!.Value);
+            Equal(128UL, Description.ReportedTailSamples!.Value);
+            True(Description.SupportsOfflineRender, "CLAP offline render mode was not accepted.");
+            Equal(1, Description.AudioPorts.Count(Item => !Item.IsInput));
+            Equal(1, Description.NotePorts.Count(Item => Item.IsInput));
+
+            var Loader = new ProjectLoader();
+            var Project = Loader.Load(GetFixturePath("Phase1"));
+            var ProjectPath = System.IO.Path.Combine(TemporaryDirectory, "Project.json");
+            File.WriteAllText(ProjectPath, Loader.Format(Project));
+            var Compiler = new ProjectCompiler(new ProjectValidator());
+            var Plan = Compiler.Compile(Project, "Profile.Preview");
+            var Track = Plan.Tracks.First(Item => Item.Notes.Count > 0);
+            var RenderService = new PluginInspectionService(new ProjectWorkspace(TemporaryDirectory), Options, Loader, Compiler);
+            var Rendered = RenderService.RenderTrackAsync(new PluginTrackRenderRequest(
+                "Project.json",
+                Loader.GetCompositionHash(Project),
+                Track.Id,
+                "Fixture",
+                "Probe.clap",
+                "Clap",
+                "org.musicmcp.fixture.instrument",
+                "Renders/PluginTrack.wav",
+                "Profile.Preview",
+                FirstResult.Module.ModuleSha256,
+                "States/Default.clapstate",
+                Description.CapturedState!.Sha256,
+                new Dictionary<string, double>(StringComparer.Ordinal) { ["1"] = 0.3 },
+                1), CancellationToken.None).GetAwaiter().GetResult();
+            True(Rendered.Success && Rendered.Result is not null, $"CLAP fixture render failed: {Rendered.Failure?.Kind} {Rendered.Failure?.Message}");
+            var RenderResult = Rendered.Result!;
+            True(RenderResult.Peak > 0.01f && RenderResult.Peak <= 0.31f, "CLAP fixture render peak is unexpected.");
+            Equal(32u, RenderResult.Provenance.ReportedLatencySamples);
+            Equal(128UL, RenderResult.Provenance.Tail.ReportedSamples!.Value);
+            Equal(128UL, RenderResult.Provenance.Tail.RenderedSamples);
+            Equal(Track.LengthSamples + 128, RenderResult.OutputFrames);
+            var PluginAudio = WavFile.Read(System.IO.Path.Combine(TemporaryDirectory, "Renders", "PluginTrack.wav"));
+            Equal(RenderResult.OutputFrames, (long)PluginAudio.Length);
+            Near(RenderResult.Peak, PluginAudio.Left.Zip(PluginAudio.Right, (Left, Right) => Math.Max(Math.Abs(Left), Math.Abs(Right))).Max(), 0.000001f);
+
+            BuildClapFixture(System.IO.Path.Combine(TemporaryDirectory, "Nan.clap"), "Nan");
+            var NanScan = Service.ScanAsync(new PluginScanRequest("Fixture", "Nan.clap", "Clap"), CancellationToken.None).GetAwaiter().GetResult();
+            True(NanScan.Success && NanScan.Result is not null, "NaN CLAP fixture could not be scanned.");
+            var NanResult = NanScan.Result!;
+            var NanDependencies = NanResult.Plugins.Select(Item => new PluginDependencyEntry(
+                Item.Descriptor.Identity,
+                new PluginModuleIdentity(NanResult.Module.ModuleSha256, Item.Descriptor.DescriptorSha256, NanResult.Module.Platform, NanResult.Module.Architecture),
+                Item.Descriptor.Version));
+            File.WriteAllText(
+                System.IO.Path.Combine(TemporaryDirectory, PluginDependencyStore.LockFileName),
+                JsonSerializer.Serialize(new PluginDependencyLock(PluginProtocolVersion.Current, DependencyEntries.Concat(NanDependencies).ToArray()), PluginProtocolJson.CreateOptions(true)));
+            var NanRender = RenderService.RenderTrackAsync(new PluginTrackRenderRequest(
+                "Project.json", Loader.GetCompositionHash(Project), Track.Id, "Fixture", "Nan.clap", "Clap", "org.musicmcp.fixture.instrument",
+                "Renders/Nan.wav", "Profile.Preview", NanResult.Module.ModuleSha256, MaximumTailSeconds: 1), CancellationToken.None).GetAwaiter().GetResult();
+            True(!NanRender.Success && NanRender.Failure?.Kind == PluginFailureKind.ProcessingFailed, "NaN-producing CLAP fixture was not rejected as ProcessingFailed.");
+            True(!File.Exists(System.IO.Path.Combine(TemporaryDirectory, "Renders", "Nan.wav")), "Failed plugin render published a WAV.");
+
+            var Changed = Service.ScanAsync(new PluginScanRequest("Fixture", "Probe.clap", "Clap", new string('0', 64)), CancellationToken.None).GetAwaiter().GetResult();
+            True(!Changed.Success && Changed.Failure?.Kind == PluginFailureKind.ModuleChanged, "Expected-hash mismatch did not return ModuleChanged.");
+            Throws<UnauthorizedAccessException>(() => Service.ScanAsync(new PluginScanRequest("Fixture", "../Probe.clap", "Clap"), CancellationToken.None).GetAwaiter().GetResult());
+
+            BuildClapFixture(System.IO.Path.Combine(TemporaryDirectory, "Hang.clap"), "Hang");
+            var Hung = Service.ScanAsync(new PluginScanRequest("Fixture", "Hang.clap", "Clap", TimeoutMilliseconds: 250), CancellationToken.None).GetAwaiter().GetResult();
+            True(!Hung.Success && Hung.Failure?.Kind == PluginFailureKind.WorkerTimedOut, "Hanging CLAP fixture was not terminated at its deadline.");
+
+            BuildClapFixture(System.IO.Path.Combine(TemporaryDirectory, "Crash.clap"), "Crash");
+            var Crashed = Service.ScanAsync(new PluginScanRequest("Fixture", "Crash.clap", "Clap"), CancellationToken.None).GetAwaiter().GetResult();
+            True(!Crashed.Success && Crashed.Failure?.Kind == PluginFailureKind.WorkerCrashed, "Crashing CLAP fixture did not produce WorkerCrashed.");
+        }
+        finally
+        {
+            Directory.Delete(TemporaryDirectory, true);
+        }
+    }
+
+    private static void BuildClapFixture(string OutputPath, string Behavior)
+    {
+        var BuildScript = System.IO.Path.Combine(GetRepositoryRoot(), "tests", "fixtures", "ClapProbe", "BuildFixture.ps1");
+        var Start = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        Start.ArgumentList.Add("-NoProfile");
+        Start.ArgumentList.Add("-ExecutionPolicy");
+        Start.ArgumentList.Add("Bypass");
+        Start.ArgumentList.Add("-File");
+        Start.ArgumentList.Add(BuildScript);
+        Start.ArgumentList.Add("-OutputPath");
+        Start.ArgumentList.Add(OutputPath);
+        Start.ArgumentList.Add("-Behavior");
+        Start.ArgumentList.Add(Behavior);
+        using var Compiler = Process.Start(Start) ?? throw new InvalidOperationException("Could not start CLAP fixture compiler.");
+        if (!Compiler.WaitForExit(60_000))
+        {
+            Compiler.Kill(true);
+            throw new TimeoutException("CLAP fixture compilation exceeded 60 seconds.");
+        }
+
+        var Output = Compiler.StandardOutput.ReadToEnd();
+        var Error = Compiler.StandardError.ReadToEnd();
+        True(Compiler.ExitCode == 0, $"CLAP fixture compilation failed: {Output} {Error}");
     }
 
     private static void TestReparseBoundary()

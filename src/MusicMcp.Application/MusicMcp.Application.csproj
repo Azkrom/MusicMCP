@@ -9,6 +9,7 @@
     <ProjectReference Include="../MusicMcp.IO/MusicMcp.IO.csproj" />
     <ProjectReference Include="../MusicMcp.Interchange/MusicMcp.Interchange.csproj" />
     <ProjectReference Include="../MusicMcp.ProjectModel/MusicMcp.ProjectModel.csproj" />
+    <ProjectReference Include="../MusicMcp.PluginProtocol/MusicMcp.PluginProtocol.csproj" />
     <ProjectReference Include="../MusicMcp.Renderers.FluidSynth/MusicMcp.Renderers.FluidSynth.csproj" />
     <ProjectReference Include="../MusicMcp.Renderers.LayeredSampler/MusicMcp.Renderers.LayeredSampler.csproj" />
     <ProjectReference Include="../MusicMcp.Renderers.Abstractions/MusicMcp.Renderers.Abstractions.csproj" />

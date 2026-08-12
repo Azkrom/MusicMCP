@@ -118,13 +118,28 @@ public sealed class MusicTools(
         Invoke(() => Projects.ImportInterchange(Request));
 
     [McpServerTool(Name = "PluginHostCapabilities", UseStructuredContent = true)]
-    [Description("Reports the isolated CLAP/VST3 worker boundary and its exact current limitations. Discovery does not load or execute plugin code.")]
+    [Description("Reports enabled static inspection and dynamic plugin scanning formats, approved root IDs, process isolation guarantees, and exact current limitations.")]
     public PluginHostCapabilities PluginHostCapabilities() => Invoke(Plugins.GetCapabilities);
 
     [McpServerTool(Name = "PluginInspect", UseStructuredContent = true)]
     [Description("Performs bounded static inspection of one workspace-contained CLAP or VST3 binary in a dedicated worker process. It hashes and identifies the binary but never loads it as a library.")]
     public Task<PluginInspection> PluginInspect([Description("Static plugin inspection request.")] PluginInspectRequest Request, CancellationToken CancellationToken = default) =>
         InvokeAsync(() => Plugins.InspectAsync(Request, CancellationToken));
+
+    [McpServerTool(Name = "PluginScanModule", UseStructuredContent = true)]
+    [Description("Loads one CLAP module from a server-approved plugin root in a disposable, resource-limited worker and enumerates stable plugin descriptors. Scanning is descriptive and never grants render approval.")]
+    public Task<PluginScanOutcome> PluginScanModule([Description("Approved-root module scan request. ModulePath is relative to PluginRootId; arbitrary absolute paths are rejected.")] PluginScanRequest Request, CancellationToken CancellationToken = default) =>
+        InvokeAsync(() => Plugins.ScanAsync(Request, CancellationToken));
+
+    [McpServerTool(Name = "PluginDescribe", UseStructuredContent = true)]
+    [Description("Instantiates one exactly approved CLAP class in a disposable worker and reports parameters, ports, state support, latency, tail, and offline-render support. It can atomically capture the plugin's default opaque state inside the project workspace.")]
+    public Task<PluginDescribeOutcome> PluginDescribe([Description("Approved CLAP plugin description and optional state-capture request.")] PluginDescribeRequest Request, CancellationToken CancellationToken = default) =>
+        InvokeAsync(() => Plugins.DescribeAsync(Request, CancellationToken));
+
+    [McpServerTool(Name = "PluginTrackRender", UseStructuredContent = true)]
+    [Description("Compiles one project track into sample-indexed events and renders it through one exactly approved CLAP instrument in a disposable worker. Supports opaque state restore, bulk plain parameter overrides, latency compensation, bounded tail rendering, and immutable WAV output.")]
+    public Task<PluginTrackRenderOutcome> PluginTrackRender([Description("Revision-bound project-track CLAP rendering request.")] PluginTrackRenderRequest Request, CancellationToken CancellationToken = default) =>
+        InvokeAsync(() => Plugins.RenderTrackAsync(Request, CancellationToken));
 
     [McpServerTool(Name = "MidiExport", UseStructuredContent = true)]
     [Description("Compiles and exports deterministic Standard MIDI inside the configured project root.")]

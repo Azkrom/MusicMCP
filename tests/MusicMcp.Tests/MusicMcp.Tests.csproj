@@ -11,6 +11,7 @@
     <ProjectReference Include="../../src/MusicMcp.Midi/MusicMcp.Midi.csproj" />
     <ProjectReference Include="../../src/MusicMcp.Interchange/MusicMcp.Interchange.csproj" />
     <ProjectReference Include="../../src/MusicMcp.ProjectModel/MusicMcp.ProjectModel.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.PluginProtocol/MusicMcp.PluginProtocol.csproj" />
     <ProjectReference Include="../../src/MusicMcp.Renderers.Samples/MusicMcp.Renderers.Samples.csproj" />
     <ProjectReference Include="../../src/MusicMcp.Renderers.Builtin/MusicMcp.Renderers.Builtin.csproj" />
     <ProjectReference Include="../../src/MusicMcp.Renderers.LayeredSampler/MusicMcp.Renderers.LayeredSampler.csproj" />

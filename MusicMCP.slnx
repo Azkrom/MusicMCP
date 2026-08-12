@@ -4,6 +4,7 @@
   <Project Path="src/MusicMcp.IO/MusicMcp.IO.csproj" />
   <Project Path="src/MusicMcp.ProjectModel/MusicMcp.ProjectModel.csproj" />
   <Project Path="src/MusicMcp.PluginWorker/MusicMcp.PluginWorker.csproj" />
+  <Project Path="src/MusicMcp.PluginProtocol/MusicMcp.PluginProtocol.csproj" />
   <Project Path="src/MusicMcp.Validation/MusicMcp.Validation.csproj" />
   <Project Path="src/MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
   <Project Path="src/MusicMcp.Midi/MusicMcp.Midi.csproj" />

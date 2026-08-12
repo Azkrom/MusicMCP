@@ -72,6 +72,9 @@ $ServerArgs = @(
   '--PluginWorker', $WorkerDll
 )
 
+# Optional: enable real CLAP discovery from explicit, trusted roots.
+# $ServerArgs += @('--PluginRoots', 'Clap=C:\Program Files\Common Files\CLAP;UserClap=C:\Audio\CLAP')
+
 $FluidSynth = Get-Command fluidsynth -ErrorAction SilentlyContinue
 if ($FluidSynth) {
   $ServerArgs += @('--FluidSynth', $FluidSynth.Source)
@@ -96,6 +99,7 @@ args = [
   "C:\\Tools\\MusicMCP\\Server\\MusicMcp.Server.dll",
   "--ProjectRoot", "C:\\MusicProjects",
   "--PluginWorker", "C:\\Tools\\MusicMCP\\PluginWorker\\MusicMcp.PluginWorker.dll",
+  "--PluginRoots", "Clap=C:\\Program Files\\Common Files\\CLAP",
   "--FluidSynth", "C:\\path\\to\\fluidsynth.exe"
 ]
 startup_timeout_sec = 30
@@ -141,6 +145,8 @@ dotnet .\Server\MusicMcp.Server.dll `
 
 Add `--FluidSynth C:\path\to\fluidsynth.exe` and `--Ffmpeg C:\path\to\ffmpeg.exe` when installed.
 
+Add `--PluginRoots "Clap=C:\Program Files\Common Files\CLAP"` to enable isolated CLAP discovery. Plugin roots are separate from `ProjectRoot`; only trusted roots configured at server launch are accepted.
+
 ## SoundFonts and samples
 
 MusicMCP never bundles third-party instrument content.
@@ -151,6 +157,20 @@ MusicMCP never bundles third-party instrument content.
 - Declare asset source and license metadata in the project whenever practical.
 
 Paths outside the configured project root, `..` traversal, and symbolic-link/junction escapes are rejected.
+
+## CLAP instruments
+
+MusicMCP can locate, describe, and render approved CLAP instruments in disposable worker processes.
+
+1. Configure one or more trusted plugin roots with `--PluginRoots` as shown above.
+2. Restart Codex and call `PluginHostCapabilities` to see the exact root IDs and security limits.
+3. Call `PluginScanModule` with a configured root ID and root-relative `.clap` path.
+4. Review the returned module hash, stable plugin IDs, descriptor hashes, architecture, and metadata.
+5. Add only deliberately approved identities to the tracked `PluginDependencies.lock.json`.
+6. Call `PluginDescribe` to inspect parameters, ports, state, latency, and tail, optionally capturing an opaque state file.
+7. Call `PluginTrackRender` with an exact project revision and track ID to create an immutable float WAV.
+
+A plugin operation executes third-party code in a disposable, resource-limited worker. Discovery never grants approval. Machine paths are stored only in the ignored `.musicmcp/PluginLocations.local.json`; portable approvals contain identity and hashes. See [Phase 14C plugin hosting](docs/Phase14PluginWorker.md).
 
 ## Making beats
 
@@ -267,7 +287,8 @@ Running MusicMCP server processes are expected while Codex is connected; compile
 - No recording or live audio input.
 - No time stretching.
 - No complete lossless round-trip for every MusicXML or DAWproject concept.
-- No execution or audio processing through third-party CLAP/VST3 plugins yet.
+- CLAP rendering currently handles one instrument track with no audio inputs and one mono/stereo output; plugin effects and complete mixer-graph integration are deferred.
+- VST3 bundle resolution exists, but VST3 class enumeration and rendering are deferred.
 - Numerical analysis cannot judge subjective musical quality.
 
 ## License

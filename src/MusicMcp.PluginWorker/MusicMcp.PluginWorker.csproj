@@ -1,4 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../MusicMcp.IO/MusicMcp.IO.csproj" /></ItemGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Audio/MusicMcp.Audio.csproj" />
+    <ProjectReference Include="../MusicMcp.IO/MusicMcp.IO.csproj" />
+    <ProjectReference Include="../MusicMcp.PluginProtocol/MusicMcp.PluginProtocol.csproj" />
+  </ItemGroup>
 </Project>

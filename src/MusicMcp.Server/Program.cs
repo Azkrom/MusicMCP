@@ -32,9 +32,10 @@ public static class Program
         var FluidSynth = GetOption(Arguments, "--FluidSynth") ?? Environment.GetEnvironmentVariable("MUSICMCP_FLUIDSYNTH") ?? "fluidsynth";
         var Ffmpeg = GetOption(Arguments, "--Ffmpeg") ?? Environment.GetEnvironmentVariable("MUSICMCP_FFMPEG");
         var PluginWorker = GetOption(Arguments, "--PluginWorker") ?? Environment.GetEnvironmentVariable("MUSICMCP_PLUGIN_WORKER");
+        var PluginRoots = ParsePluginRoots(GetOption(Arguments, "--PluginRoots") ?? Environment.GetEnvironmentVariable("MUSICMCP_PLUGIN_ROOTS"));
 
         Builder.Services.AddSingleton(new ProjectWorkspace(Root));
-        Builder.Services.AddSingleton(new RenderServerOptions(FluidSynth, Ffmpeg, PluginWorker));
+        Builder.Services.AddSingleton(new RenderServerOptions(FluidSynth, Ffmpeg, PluginWorker, PluginRoots));
         Builder.Services.AddSingleton<ProjectLoader>();
         Builder.Services.AddSingleton<ProjectValidator>();
         Builder.Services.AddSingleton<ProjectCompiler>();
@@ -94,5 +95,19 @@ public static class Program
         }
 
         return Arguments[Index + 1];
+    }
+
+    private static IReadOnlyList<PluginRootOption> ParsePluginRoots(string? Value)
+    {
+        if (string.IsNullOrWhiteSpace(Value)) return [];
+        var Results = new List<PluginRootOption>();
+        foreach (var Entry in Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var Separator = Entry.IndexOf('=');
+            if (Separator is < 1 || Separator == Entry.Length - 1) throw new ArgumentException("Each --PluginRoots entry must use Id=AbsolutePath; entries are separated by semicolons.");
+            Results.Add(new PluginRootOption(Entry[..Separator], Entry[(Separator + 1)..]));
+        }
+
+        return Results;
     }
 }
