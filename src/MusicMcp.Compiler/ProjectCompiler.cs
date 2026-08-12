@@ -7,16 +7,16 @@ public sealed class ProjectCompiler(ProjectValidator Validator)
 {
     public RenderPlan Compile(ProjectDocument Project, string? ProfileId = null)
     {
-        var Validation = Validator.Validate(Project);
+        var SelectedProfile = ProfileId is null
+            ? Project.RenderProfiles.FirstOrDefault()
+            : Project.RenderProfiles.FirstOrDefault(Item => Item.Id == ProfileId);
+        var Validation = Validator.Validate(Project, ProfileId: SelectedProfile?.Id ?? ProfileId);
         if (!Validation.IsValid)
         {
             throw new ProjectCompilationException(Validation.Diagnostics);
         }
 
-        var Profile = ProfileId is null
-            ? Project.RenderProfiles.First()
-            : Project.RenderProfiles.FirstOrDefault(Item => Item.Id == ProfileId)
-                ?? throw new ArgumentException($"Render profile '{ProfileId}' does not exist.", nameof(ProfileId));
+        var Profile = SelectedProfile ?? throw new ArgumentException($"Render profile '{ProfileId ?? "<default>"}' does not exist.", nameof(ProfileId));
         var PositionCalculator = new MusicalPositionCalculator(Project.MeterMap, Project.TimeBase.PulsesPerQuarter);
         var TempoTimeline = new TempoTimeline(Project.TempoMap, PositionCalculator, Profile.SampleRate);
         var Patterns = Project.Patterns.ToDictionary(Item => Item.Id, StringComparer.Ordinal);

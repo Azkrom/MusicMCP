@@ -308,11 +308,36 @@ public sealed record RenderBinding
 
     public SamplerDefinition? Sampler { get; init; }
 
+    public PluginRenderBinding? Plugin { get; init; }
+
     public int Bank { get; init; }
 
     public int Program { get; init; }
 
     public IReadOnlyDictionary<string, int> DrumMap { get; init; } = new Dictionary<string, int>();
+}
+
+public sealed record PluginRenderBinding
+{
+    public required string Format { get; init; }
+
+    public required string PluginId { get; init; }
+
+    public string? ClassId { get; init; }
+
+    public required string PackageSha256 { get; init; }
+
+    public required string BinarySha256 { get; init; }
+
+    public string PackageManifestFormat { get; init; } = "MusicMcpPluginPackageManifestV1";
+
+    public string DescriptorFormat { get; init; } = "MusicMcpPluginDescriptorV1";
+
+    public required string DescriptorSha256 { get; init; }
+
+    public string? StateAssetRef { get; init; }
+
+    public IReadOnlyDictionary<string, double> Parameters { get; init; } = new Dictionary<string, double>();
 }
 
 public sealed record SamplerDefinition

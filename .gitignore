@@ -11,3 +11,4 @@ examples/LayeredSampler/Assets/Audio/*.wav
 *.user
 *.suo
 TestResults/
+MusicProjects/

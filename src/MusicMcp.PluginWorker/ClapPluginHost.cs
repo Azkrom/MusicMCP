@@ -17,10 +17,16 @@ internal static unsafe class ClapPluginHost
     {
         ValidateRequest(Request.ProtocolVersion, Request.Operation, "DescribePlugin", Request.ModulePath, Request.Module.ModuleSha256);
         using var Instance = new ClapInstance(Request.ModulePath, Request.Identity.PluginId);
+        var SupportsState = Instance.HasExtension("clap.state");
+        if (Request.StateInputPath is not null)
+        {
+            var Info = new FileInfo(Request.StateInputPath);
+            if (!SupportsState || !Info.Exists || Info.Length > MaximumStateBytes) throw new InvalidDataException("CLAP input state is unsupported, missing, or too large.");
+            Instance.LoadState(File.ReadAllBytes(Request.StateInputPath));
+        }
         var Parameters = Instance.GetParameters();
         var AudioPorts = Instance.GetAudioPorts();
         var NotePorts = Instance.GetNotePorts();
-        var SupportsState = Instance.HasExtension("clap.state");
         PluginStateReference? CapturedState = null;
         if (Request.StateOutputPath is not null)
         {
@@ -28,7 +34,7 @@ internal static unsafe class ClapPluginHost
             var StateBytes = Instance.SaveState();
             if (File.Exists(Request.StateOutputPath)) throw new IOException("State output already exists.");
             File.WriteAllBytes(Request.StateOutputPath, StateBytes);
-            CapturedState = new PluginStateReference("CapturedDefaultState", FileHash.GetSha256(Request.StateOutputPath), StateBytes.LongLength, "ClapOpaqueV1");
+            CapturedState = new PluginStateReference("CapturedState", FileHash.GetSha256(Request.StateOutputPath), StateBytes.LongLength, "ClapOpaqueV1");
         }
 
         var SupportsOffline = Instance.SetOfflineRenderMode();
@@ -75,6 +81,8 @@ internal static unsafe class ClapPluginHost
         if (OutputPorts.Length != 1 || OutputPorts[0].ChannelCount is < 1 or > 2) throw new NotSupportedException("Phase 14C requires exactly one mono or stereo output port.");
         var NoteInputs = Instance.GetNotePorts().Where(Item => Item.IsInput).ToArray();
         if (NoteInputs.Length > 0 && !NoteInputs[0].Dialects.Contains("Clap", StringComparer.Ordinal)) throw new NotSupportedException("The first note input port does not accept CLAP note events.");
+        if (EventStream.Events.Any(Item => Item.Type == PluginEventType.Midi) && (NoteInputs.Length == 0 || !NoteInputs[0].Dialects.Contains("Midi", StringComparer.Ordinal)))
+            throw new NotSupportedException("MUSIC_PLUGIN_CONTROL_UNSUPPORTED: the CLAP note input does not accept MIDI performance controls.");
 
         _ = Instance.SetOfflineRenderMode();
         if (Request.State is not null) Instance.LoadState(File.ReadAllBytes(Request.StatePath!));
@@ -453,6 +461,19 @@ internal static unsafe class ClapPluginHost
         {
             foreach (var Event in Source)
             {
+                if (Event.Type == PluginEventType.Midi)
+                {
+                    var Midi = PluginEventPayloadCodec.ReadMidi(Event.Payload);
+                    Add(new ClapEventMidi
+                    {
+                        Header = new ClapEventHeader { Size = (uint)sizeof(ClapEventMidi), Time = checked((uint)(Event.Frame - BlockStart)), Type = 10 },
+                        PortIndex = 0,
+                        Data0 = Midi.Status,
+                        Data1 = Midi.Data1,
+                        Data2 = Midi.Data2,
+                    });
+                    continue;
+                }
                 if (Event.Type is not (PluginEventType.NoteOn or PluginEventType.NoteOff or PluginEventType.NoteChoke)) continue;
                 var Note = PluginEventPayloadCodec.ReadNote(Event.Payload);
                 var Native = new ClapEventNote
@@ -694,6 +715,7 @@ internal static unsafe class ClapPluginHost
     [StructLayout(LayoutKind.Sequential)] private struct ClapOutputStream { public IntPtr Context, Write; }
     [StructLayout(LayoutKind.Sequential)] private struct ClapEventHeader { public uint Size, Time; public ushort SpaceId, Type; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct ClapEventNote { public ClapEventHeader Header; public int NoteId; public short PortIndex, Channel, Key; public double Velocity; }
+    [StructLayout(LayoutKind.Sequential)] private struct ClapEventMidi { public ClapEventHeader Header; public ushort PortIndex; public byte Data0, Data1, Data2; }
     [StructLayout(LayoutKind.Sequential)] private struct ClapEventParamValue { public ClapEventHeader Header; public uint ParameterId; public IntPtr Cookie; public int NoteId; public short PortIndex, Channel, Key; public double Value; }
     [StructLayout(LayoutKind.Sequential)] private struct ClapInputEvents { public IntPtr Context, Size, Get; }
     [StructLayout(LayoutKind.Sequential)] private struct ClapOutputEvents { public IntPtr Context, TryPush; }

@@ -43,15 +43,15 @@ public static class Program
                 case "DescribePlugin":
                 {
                     var Request = JsonSerializer.Deserialize<PluginDescribePluginRequest>(Line, ProtocolJson) ?? throw new InvalidDataException("Invalid describe request.");
-                    _ = ValidateModuleFile(Request.ModulePath, ".clap");
-                    Response = ClapPluginHost.Describe(Request);
+                    _ = ValidateModuleFile(Request.ModulePath, Request.Identity.Format == PluginFormat.Clap ? ".clap" : ".vst3");
+                    Response = Request.Identity.Format == PluginFormat.Clap ? ClapPluginHost.Describe(Request) : Vst3NativeHost.Describe(Request);
                     break;
                 }
                 case "RenderInstrument":
                 {
                     var Request = JsonSerializer.Deserialize<PluginRenderInstrumentRequest>(Line, ProtocolJson) ?? throw new InvalidDataException("Invalid render request.");
-                    _ = ValidateModuleFile(Request.ModulePath, ".clap");
-                    Response = ClapPluginHost.Render(Request);
+                    _ = ValidateModuleFile(Request.ModulePath, Request.Identity.Format == PluginFormat.Clap ? ".clap" : ".vst3");
+                    Response = Request.Identity.Format == PluginFormat.Clap ? ClapPluginHost.Render(Request) : Vst3NativeHost.Render(Request);
                     break;
                 }
                 default:
@@ -80,11 +80,11 @@ public static class Program
     {
         if (Request.ProtocolVersion != PluginProtocolVersion.Current) throw new InvalidDataException($"Plugin protocol {Request.ProtocolVersion} is unsupported.");
         if (Request.Operation != "ScanModule") throw new InvalidDataException("Operation must be ScanModule.");
-        if (Request.Format != PluginFormat.Clap) throw new NotSupportedException("Dynamic discovery currently supports CLAP only.");
         if (string.IsNullOrWhiteSpace(Request.RequestId) || Request.RequestId.Length > 128) throw new InvalidDataException("RequestId is missing or too long.");
         if (Request.ExpectedSha256.Length != 64) throw new InvalidDataException("ExpectedSha256 must be a lowercase or uppercase SHA-256 hex string.");
 
-        var FullPath = ValidateModuleFile(Request.ModulePath, ".clap");
+        var RequiredExtension = Request.Format == PluginFormat.Clap ? ".clap" : ".vst3";
+        var FullPath = ValidateModuleFile(Request.ModulePath, RequiredExtension);
         var Inspection = InspectBinary(FullPath, true);
         if (!string.Equals(Inspection.Sha256, Request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
         {
@@ -96,15 +96,27 @@ public static class Program
             throw new BadImageFormatException($"Module architecture {Inspection.Architecture} does not match worker architecture {GetCurrentArchitecture()}.");
         }
 
-        var Descriptors = ClapScanner.Scan(FullPath);
-        if (Descriptors.Count == 0) throw new InvalidDataException("The CLAP factory reported no plugin descriptors.");
+        var Package = PluginPackageFingerprint.Compute(Request.PackagePath ?? Request.ModulePath);
+        if (!string.IsNullOrWhiteSpace(Request.ExpectedPackageSha256) && !string.Equals(Package.Sha256, Request.ExpectedPackageSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PluginModuleChangedException("The plugin package changed between resolution and worker loading.");
+        }
+
+        var Descriptors = Request.Format switch
+        {
+            PluginFormat.Clap => ClapScanner.Scan(FullPath),
+            PluginFormat.Vst3 => Vst3NativeHost.Scan(Request.PackagePath ?? Request.ModulePath),
+            _ => throw new NotSupportedException("Plugin format is unsupported."),
+        };
+        if (Descriptors.Count == 0) throw new InvalidDataException("The plugin factory reported no descriptors.");
         var Module = new PluginModuleSnapshot(
             Inspection.Sha256,
             Inspection.ByteSize,
             Inspection.BinaryFormat,
             GetCurrentPlatform(),
             Inspection.Architecture,
-            Descriptors);
+            Descriptors,
+            Package.Sha256);
         return new PluginWorkerResponse(PluginProtocolVersion.Current, Request.RequestId, Request.Operation, true, Module);
     }
 
@@ -329,7 +341,7 @@ internal static class ClapScanner
                 Features,
                 ApiVersion = $"{Descriptor.Version.Major}.{Descriptor.Version.Minor}.{Descriptor.Version.Revision}",
             };
-            var Hash = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(Seed, ProtocolJson)));
+            var Hash = PluginDescriptorHash.Compute(JsonSerializer.SerializeToUtf8Bytes(Seed, ProtocolJson));
             Results.Add(new PluginDescriptorSnapshot(
                 new PluginIdentity(PluginFormat.Clap, Id), Name, Seed.Vendor, Seed.Version, Seed.Description,
                 Seed.Url, Seed.ManualUrl, Seed.SupportUrl, Features, Seed.ApiVersion, Hash));

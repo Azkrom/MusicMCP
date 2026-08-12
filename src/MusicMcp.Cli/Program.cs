@@ -132,7 +132,11 @@ public static class Program
         var Compiler = new ProjectCompiler(Validator);
         var Midi = new MidiExporter();
         var Renderer = new FluidSynthRenderer(Midi);
-        IInstrumentRenderer[] InstrumentRenderers = [Renderer, new BuiltinSynthRenderer(), new LayeredSamplerRenderer(new LayeredSamplerVoicePlanner()), new WavetableSynthRenderer()];
+        var PluginWorker = GetOption(Arguments, "--PluginWorker") ?? Environment.GetEnvironmentVariable("MUSICMCP_PLUGIN_WORKER");
+        var PluginRoots = ParsePluginRoots(GetOption(Arguments, "--PluginRoots") ?? Environment.GetEnvironmentVariable("MUSICMCP_PLUGIN_ROOTS"));
+        var Renderers = new List<IInstrumentRenderer> { Renderer, new BuiltinSynthRenderer(), new LayeredSamplerRenderer(new LayeredSamplerVoicePlanner()), new WavetableSynthRenderer() };
+        if (!string.IsNullOrWhiteSpace(PluginWorker)) Renderers.Add(new PluginInstrumentRenderer(new RenderServerOptions(GetOption(Arguments, "--FluidSynth") ?? "fluidsynth", GetOption(Arguments, "--Ffmpeg"), PluginWorker, PluginRoots)));
+        IInstrumentRenderer[] InstrumentRenderers = Renderers.ToArray();
         var Service = new RenderService(Loader, Validator, Compiler, Midi, InstrumentRenderers, new SampleRenderer(), new StreamingMixer(), new AudioAnalyzer(), new FfmpegTool(), new RenderResourceEstimator(), new InstrumentRenderCache());
         var Executable = GetOption(Arguments, "--FluidSynth") ?? "fluidsynth";
         using var CancellationSource = new CancellationTokenSource();
@@ -313,6 +317,17 @@ public static class Program
         return int.TryParse(Value, out var Result) ? Result : throw new ArgumentException($"Option {Name} requires an integer value.");
     }
 
+    private static IReadOnlyList<PluginRootOption> ParsePluginRoots(string? Value)
+    {
+        if (string.IsNullOrWhiteSpace(Value)) return [];
+        return Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(Item =>
+        {
+            var Separator = Item.IndexOf('=');
+            if (Separator is < 1 || Separator == Item.Length - 1) throw new ArgumentException("--PluginRoots entries must use Id=Path separated by semicolons.");
+            return new PluginRootOption(Item[..Separator], Item[(Separator + 1)..]);
+        }).ToArray();
+    }
+
     private static void RequireCount(string[] Arguments, int Minimum, string Usage)
     {
         if (Arguments.Length < Minimum)
@@ -335,7 +350,7 @@ public static class Program
         Console.WriteLine("  Inspect <Project.json> [--Profile <Id>]");
         Console.WriteLine("  ExportMidi <Project.json> <Output.mid> [--Profile <Id>]");
         Console.WriteLine("  InspectMidi <Input.mid>");
-        Console.WriteLine("  Render <Project.json> <OutputDirectory> [--FluidSynth <Path>] [--Profile <Id>] [--Section <Id> | --StartBar <N> --EndBar <N>] [--Flac --Ffmpeg <Path>] [--Loudness] [--MaximumMemoryMb <N>] [--NoCache]");
+        Console.WriteLine("  Render <Project.json> <OutputDirectory> [--FluidSynth <Path>] [--PluginWorker <Path> --PluginRoots <Id=Path;...>] [--Profile <Id>] [--Section <Id> | --StartBar <N> --EndBar <N>] [--Flac --Ffmpeg <Path>] [--Loudness] [--MaximumMemoryMb <N>] [--NoCache]");
         Console.WriteLine("  Analyze <Audio.wav> [--Project <Project.json>] [--Ffmpeg <Path>]");
         Console.WriteLine("  Catalog <Project.json>");
         Console.WriteLine("  InspectAudioAssets <Project.json> [--Analyze] [--Maximum <N>]");

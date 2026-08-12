@@ -55,10 +55,12 @@ public static class Program
         Builder.Services.AddSingleton<LayeredSamplerVoicePlanner>();
         Builder.Services.AddSingleton<LayeredSamplerRenderer>();
         Builder.Services.AddSingleton<WavetableSynthRenderer>();
+        Builder.Services.AddSingleton<PluginInstrumentRenderer>();
         Builder.Services.AddSingleton<IInstrumentRenderer>(Provider => Provider.GetRequiredService<FluidSynthRenderer>());
         Builder.Services.AddSingleton<IInstrumentRenderer>(Provider => Provider.GetRequiredService<BuiltinSynthRenderer>());
         Builder.Services.AddSingleton<IInstrumentRenderer>(Provider => Provider.GetRequiredService<LayeredSamplerRenderer>());
         Builder.Services.AddSingleton<IInstrumentRenderer>(Provider => Provider.GetRequiredService<WavetableSynthRenderer>());
+        Builder.Services.AddSingleton<IInstrumentRenderer>(Provider => Provider.GetRequiredService<PluginInstrumentRenderer>());
         Builder.Services.AddSingleton<SampleRenderer>();
         Builder.Services.AddSingleton<StreamingMixer>();
         Builder.Services.AddSingleton<AudioAnalyzer>();

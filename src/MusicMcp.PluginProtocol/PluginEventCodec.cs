@@ -34,9 +34,12 @@ public sealed record PluginEventStream(
 
 public sealed record PluginNotePayload(int NoteId, short PortIndex, short Channel, short Key, double Velocity);
 
+public sealed record PluginMidiPayload(byte Status, byte Data1, byte Data2);
+
 public static class PluginEventPayloadCodec
 {
     public const int NotePayloadBytes = 20;
+    public const int MidiPayloadBytes = 3;
 
     public static byte[] WriteNote(PluginNotePayload Note)
     {
@@ -67,6 +70,28 @@ public static class PluginEventPayloadCodec
         if (Result.PortIndex < 0 || Result.Channel is < 0 or > 15 || Result.Key is < 0 or > 127 || !double.IsFinite(Result.Velocity) || Result.Velocity is < 0 or > 1)
         {
             throw new InvalidDataException("Plugin note payload contains an invalid port, channel, key, or velocity.");
+        }
+
+        return Result;
+    }
+
+    public static byte[] WriteMidi(PluginMidiPayload Midi)
+    {
+        if (Midi.Status < 0x80 || Midi.Status >= 0xF0 || Midi.Data1 > 0x7F || Midi.Data2 > 0x7F)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Midi), "Plugin MIDI payload must be a three-byte channel message with seven-bit data bytes.");
+        }
+
+        return [Midi.Status, Midi.Data1, Midi.Data2];
+    }
+
+    public static PluginMidiPayload ReadMidi(ReadOnlySpan<byte> Payload)
+    {
+        if (Payload.Length != MidiPayloadBytes) throw new InvalidDataException($"Plugin MIDI payload must be {MidiPayloadBytes} bytes.");
+        var Result = new PluginMidiPayload(Payload[0], Payload[1], Payload[2]);
+        if (Result.Status < 0x80 || Result.Status >= 0xF0 || Result.Data1 > 0x7F || Result.Data2 > 0x7F)
+        {
+            throw new InvalidDataException("Plugin MIDI payload contains an invalid channel message.");
         }
 
         return Result;

@@ -72,8 +72,8 @@ $ServerArgs = @(
   '--PluginWorker', $WorkerDll
 )
 
-# Optional: enable real CLAP discovery from explicit, trusted roots.
-# $ServerArgs += @('--PluginRoots', 'Clap=C:\Program Files\Common Files\CLAP;UserClap=C:\Audio\CLAP')
+# Optional: enable plugin discovery from explicit, trusted roots.
+# $ServerArgs += @('--PluginRoots', 'Clap=C:\Program Files\Common Files\CLAP;Vst3=C:\Program Files\Common Files\VST3')
 
 $FluidSynth = Get-Command fluidsynth -ErrorAction SilentlyContinue
 if ($FluidSynth) {
@@ -145,7 +145,7 @@ dotnet .\Server\MusicMcp.Server.dll `
 
 Add `--FluidSynth C:\path\to\fluidsynth.exe` and `--Ffmpeg C:\path\to\ffmpeg.exe` when installed.
 
-Add `--PluginRoots "Clap=C:\Program Files\Common Files\CLAP"` to enable isolated CLAP discovery. Plugin roots are separate from `ProjectRoot`; only trusted roots configured at server launch are accepted.
+Add `--PluginRoots "Clap=C:\Program Files\Common Files\CLAP;Vst3=C:\Program Files\Common Files\VST3"` to enable isolated plugin discovery. Plugin roots are separate from `ProjectRoot`; only trusted roots configured at server launch are accepted.
 
 ## SoundFonts and samples
 
@@ -158,19 +158,33 @@ MusicMCP never bundles third-party instrument content.
 
 Paths outside the configured project root, `..` traversal, and symbolic-link/junction escapes are rejected.
 
-## CLAP instruments
+## CLAP and VST3 instruments
 
-MusicMCP can locate, describe, and render approved CLAP instruments in disposable worker processes.
+MusicMCP can locate, describe, save/restore state, and render approved CLAP and VST3 instruments in disposable worker processes. VST3 hosting uses a small SDK-backed native bridge that is loaded only by the worker.
 
 1. Configure one or more trusted plugin roots with `--PluginRoots` as shown above.
 2. Restart Codex and call `PluginHostCapabilities` to see the exact root IDs and security limits.
-3. Call `PluginScanModule` with a configured root ID and root-relative `.clap` path.
-4. Review the returned module hash, stable plugin IDs, descriptor hashes, architecture, and metadata.
+3. Call `PluginScanModule` with a configured root ID and root-relative `.clap` or `.vst3` path.
+4. Review the returned complete-package hash, binary hash, stable plugin/class IDs, descriptor hashes, architecture, and metadata.
 5. Add only deliberately approved identities to the tracked `PluginDependencies.lock.json`.
-6. Call `PluginDescribe` to inspect parameters, ports, state, latency, and tail, optionally capturing an opaque state file.
+6. Call `PluginDescribe` to inspect parameters, buses, compatibility, state, latency, tail, and restart notifications, optionally capturing a `.vstpreset` or CLAP state file.
 7. Call `PluginTrackRender` with an exact project revision and track ID to create an immutable float WAV.
 
-A plugin operation executes third-party code in a disposable, resource-limited worker. Discovery never grants approval. Machine paths are stored only in the ignored `.musicmcp/PluginLocations.local.json`; portable approvals contain identity and hashes. See [Phase 14C plugin hosting](docs/Phase14PluginWorker.md).
+A plugin operation executes third-party code in a disposable, resource-limited worker. Discovery never grants approval. Machine paths are stored only in the ignored `.musicmcp/PluginLocations.local.json`; portable approvals and schema 0.5 project bindings contain identities and versioned hashes, never installation paths. Set a render binding's `Backend` to `Plugin` to use the instrument in normal `RenderStart` jobs, stems, buses, cache, manifests, and analysis. See [the VST3 instrument design](docs/Phase15Vst3Instruments.md) and [compatibility matrix](docs/Vst3Compatibility.md).
+
+VST3 release/setup requirements on Windows x64:
+
+```powershell
+git clone --recursive https://github.com/steinbergmedia/vst3sdk .build_output\Vst3Sdk
+git -C .build_output\Vst3Sdk checkout 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+git -C .build_output\Vst3Sdk submodule update --init --recursive
+.\scripts\Build-Vst3Bridge.ps1 -Vst3Sdk .build_output\Vst3Sdk
+$env:MUSICMCP_VST3_BRIDGE = "$PWD\.build_output\Vst3Bridge\Release\MusicMcp.Vst3Bridge.dll"
+```
+
+Normal .NET builds do not require the Steinberg SDK. A packaged release should place `MusicMcp.Vst3Bridge.dll` beside `MusicMcp.PluginWorker.dll`; setting `MUSICMCP_VST3_BRIDGE` explicitly is also supported. The build script enforces the tested SDK revision recorded in `third_party/vst3-sdk/REVISION.txt`. Protocol-v1 plugin approvals must be rescanned and deliberately reapproved because protocol v2 pins the complete package and versioned descriptor hash.
+
+Piano-style performance is authored with ordinary automation lanes such as `Track.Keys/Performance/Sustain`, `Sostenuto`, `SoftPedal`, `Modulation`, `Expression`, `PitchBend`, and `ChannelPressure`. VST3 resolves these through `IMidiMapping`; CLAP receives MIDI when its main note input advertises that dialect. A requested control that the instrument does not expose fails explicitly instead of being silently ignored.
 
 ## Making beats
 
@@ -184,7 +198,7 @@ Swing, seeded probability, flams, ratchets, and groove offsets are materialized 
 
 ## Main MCP capabilities
 
-The server exposes 29 high-level tools, grouped roughly as follows:
+The server exposes 32 high-level tools, grouped roughly as follows:
 
 - Project: create, inspect, validate, and apply atomic batch edits.
 - Composition: compact deterministic beat materialization, bulk notes/drums, chord materialization, and deterministic transforms.
@@ -192,9 +206,9 @@ The server exposes 29 high-level tools, grouped roughly as follows:
 - Interchange: MIDI, MusicXML, and DAWproject inspection/import/export.
 - Rendering: persistent start/get/cancel jobs, immutable outputs, stems, and cache management.
 - Analysis: peak, RMS, loudness-related, spectral, stereo, silence, onset, and section measurements.
-- Plugins: isolated static CLAP/VST3 inspection and capability reporting.
+- Plugins: isolated CLAP/VST3 scanning, approval, description, state, standalone diagnostics, and project-integrated instrument rendering.
 
-`PluginInspect` does not load or execute third-party plugin DSP. Actual CLAP/VST3 hosting remains future work.
+`PluginInspect` remains a non-loading binary-marker inspection. `PluginScanModule`, `PluginDescribe`, and render operations deliberately load third-party code only in a disposable worker.
 
 ## CLI usage
 
@@ -281,14 +295,15 @@ Running MusicMCP server processes are expected while Codex is connected; compile
 - [Wavetable synth](docs/Phase13WavetableSynth.md)
 - [Isolated plugin worker](docs/Phase14PluginWorker.md)
 - [Beat production design](docs/Phase15BeatProductionDesign.md)
+- [VST3 instruments and project-integrated plugins](docs/Phase15Vst3Instruments.md)
 
 ## Current limitations
 
 - No recording or live audio input.
 - No time stretching.
 - No complete lossless round-trip for every MusicXML or DAWproject concept.
-- CLAP rendering currently handles one instrument track with no audio inputs and one mono/stereo output; plugin effects and complete mixer-graph integration are deferred.
-- VST3 bundle resolution exists, but VST3 class enumeration and rendering are deferred.
+- Plugin hosting currently supports instrument use with one main event input and a main mono/stereo output. Optional inputs/secondary buses are deactivated; plugin effects and required complex bus topologies are deferred.
+- VST3 is currently classified as an implemented headless subset, not broadly certified. It remains opt-in until at least three real Windows x64 instruments pass repeated scan/state/render/cleanup certification.
 - Numerical analysis cannot judge subjective musical quality.
 
 ## License

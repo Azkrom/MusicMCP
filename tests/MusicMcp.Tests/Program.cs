@@ -62,6 +62,7 @@ public static class Program
             ("MusicXML and DAWproject imports are bounded, deterministic, and explicit about loss", TestInterchangeImport),
             ("Plugin discovery is isolated, hash-pinned, and non-loading", TestPluginInspection),
             ("Plugin event protocol is canonical and round-trips", TestPluginEventProtocol),
+            ("Schema 0.5 plugin bindings and package fingerprints are deterministic", TestPluginBindingSchema),
             ("CLAP scan enumerates deterministic identities and requires exact approval", TestClapScan),
             ("Agent mutations are atomic, revisioned, and workspace-contained", TestAgentMutations),
             ("Workspace containment rejects reparse-point escapes", TestReparseBoundary),
@@ -1411,7 +1412,8 @@ public static class Program
             new PluginEvent(512, 3, PluginEventType.NoteOn, PluginEventFlags.None, [60, 100]),
             new PluginEvent(512, 2, PluginEventType.ParameterValue, PluginEventFlags.None, [1, 2, 3, 4]),
             new PluginEvent(512, 1, PluginEventType.NoteOff, PluginEventFlags.None, [60]),
-            new PluginEvent(256, 0, PluginEventType.Midi, PluginEventFlags.DontRecord, [0x90, 0x30, 0x70]),
+            new PluginEvent(256, 0, PluginEventType.Midi, PluginEventFlags.DontRecord,
+                PluginEventPayloadCodec.WriteMidi(new PluginMidiPayload(0xB0, 64, 127))),
         ]);
         using var Buffer = new MemoryStream();
         PluginEventCodec.Write(Buffer, Events);
@@ -1420,6 +1422,7 @@ public static class Program
         Equal(48_000u, RoundTrip.SampleRate);
         Equal(4, RoundTrip.Events.Count);
         Equal(PluginEventType.Midi, RoundTrip.Events[0].Type);
+        Equal(new PluginMidiPayload(0xB0, 64, 127), PluginEventPayloadCodec.ReadMidi(RoundTrip.Events[0].Payload));
         Equal(PluginEventType.NoteOff, RoundTrip.Events[1].Type);
         Equal(PluginEventType.ParameterValue, RoundTrip.Events[2].Type);
         Equal(PluginEventType.NoteOn, RoundTrip.Events[3].Type);
@@ -1428,6 +1431,75 @@ public static class Program
             new PluginEvent(0, 1, PluginEventType.NoteOn, PluginEventFlags.None, []),
             new PluginEvent(1, 1, PluginEventType.NoteOff, PluginEventFlags.None, []),
         ])));
+    }
+
+    private static void TestPluginBindingSchema()
+    {
+        var Hash = new string('a', 64);
+        var Project = new ProjectDocument
+        {
+            Schema = "https://musicmcp.local/schema/project-0.5.json",
+            SchemaVersion = "0.5.0",
+            ProjectId = "Tests.PluginBinding",
+            TempoMap = [new TempoChange { At = new MusicalPosition(), Bpm = 120 }],
+            MeterMap = [new MeterChange { At = new MusicalPosition(), Numerator = 4, Denominator = 4 }],
+            Palette = [new PaletteEntry { Id = "Palette.Plugin" }],
+            Patterns = [new Pattern { Id = "Pattern.Plugin", LengthQ = "1", NoteEvents = [new MusicMcp.Domain.NoteEvent { Id = "Note.1", Pitch = "C4", OffsetQ = "0", DurationQ = "1", Velocity = 100 }] }],
+            Tracks = [new Track { Id = "Track.Plugin", Name = "Plugin", Kind = "Instrument", InstrumentRef = "Palette.Plugin", Clips = [new PatternClip { Id = "Clip.Plugin", PatternRef = "Pattern.Plugin", At = new MusicalPosition() }] }],
+            Buses = [new Bus { Id = "Bus.Master", Name = "Master" }],
+            Automation = [new AutomationLane
+            {
+                Id = "Automation.Sustain",
+                Target = "Track.Plugin/Performance/Sustain",
+                Interpolation = "Step",
+                Points = [new AutomationPoint { At = new MusicalPosition(), Value = 1 }, new AutomationPoint { At = new MusicalPosition { Beat = 2 }, Value = 0 }],
+            }],
+            Assets = [new ProjectAsset { Id = "Asset.State", Kind = "PluginState", Path = "Assets/Piano.vstpreset", Sha256 = Hash }],
+            RenderProfiles = [new RenderProfile
+            {
+                Id = "Profile.Preview",
+                Bindings = [new RenderBinding
+                {
+                    PaletteRef = "Palette.Plugin",
+                    Backend = "Plugin",
+                    Plugin = new PluginRenderBinding
+                    {
+                        Format = "Vst3",
+                        PluginId = "00112233445566778899AABBCCDDEEFF",
+                        ClassId = "00112233445566778899AABBCCDDEEFF",
+                        PackageSha256 = Hash,
+                        BinarySha256 = Hash,
+                        DescriptorSha256 = Hash,
+                        StateAssetRef = "Asset.State",
+                        Parameters = new Dictionary<string, double> { ["42"] = 0.75 },
+                    },
+                }],
+            }],
+        };
+        True(new ProjectValidator().Validate(Project).IsValid, "Valid schema 0.5 VST3 binding was rejected.");
+        var InvalidBinding = Project.RenderProfiles[0].Bindings[0] with
+        {
+            Plugin = Project.RenderProfiles[0].Bindings[0].Plugin! with { Parameters = new Dictionary<string, double> { ["NotNumeric"] = 1.5 } },
+        };
+        var InvalidProject = Project with { RenderProfiles = [Project.RenderProfiles[0] with { Bindings = [InvalidBinding] }] };
+        True(!new ProjectValidator().Validate(InvalidProject).IsValid, "Invalid VST3 parameter ID/range was accepted.");
+        var InvalidControl = Project with { Automation = [Project.Automation[0] with { Points = [new AutomationPoint { At = new MusicalPosition(), Value = 1.5 }] }] };
+        True(!new ProjectValidator().Validate(InvalidControl).IsValid, "Out-of-range semantic performance automation was accepted.");
+
+        var TemporaryDirectory = GetTemporaryDirectory();
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(TemporaryDirectory, "Contents"));
+            File.WriteAllText(System.IO.Path.Combine(TemporaryDirectory, "Contents", "A.bin"), "A");
+            File.WriteAllText(System.IO.Path.Combine(TemporaryDirectory, "B.txt"), "B");
+            var First = PluginPackageFingerprint.Compute(TemporaryDirectory);
+            var Second = PluginPackageFingerprint.Compute(TemporaryDirectory);
+            Equal(First.Sha256, Second.Sha256);
+            Equal(2, First.FileCount);
+            File.WriteAllText(System.IO.Path.Combine(TemporaryDirectory, "B.txt"), "Changed");
+            True(PluginPackageFingerprint.Compute(TemporaryDirectory).Sha256 != First.Sha256, "Package fingerprint did not change with file content.");
+        }
+        finally { Directory.Delete(TemporaryDirectory, true); }
     }
 
     private static void TestClapScan()
@@ -1470,7 +1542,9 @@ public static class Program
                     FirstResult.Module.ModuleSha256,
                     Item.Descriptor.DescriptorSha256,
                     FirstResult.Module.Platform,
-                    FirstResult.Module.Architecture),
+                    FirstResult.Module.Architecture,
+                    FirstResult.Module.PackageSha256,
+                    FirstResult.Module.PackageManifestFormat),
                 Item.Descriptor.Version)).ToArray();
             File.WriteAllText(
                 System.IO.Path.Combine(TemporaryDirectory, PluginDependencyStore.LockFileName),
@@ -1531,7 +1605,7 @@ public static class Program
             var NanResult = NanScan.Result!;
             var NanDependencies = NanResult.Plugins.Select(Item => new PluginDependencyEntry(
                 Item.Descriptor.Identity,
-                new PluginModuleIdentity(NanResult.Module.ModuleSha256, Item.Descriptor.DescriptorSha256, NanResult.Module.Platform, NanResult.Module.Architecture),
+                new PluginModuleIdentity(NanResult.Module.ModuleSha256, Item.Descriptor.DescriptorSha256, NanResult.Module.Platform, NanResult.Module.Architecture, NanResult.Module.PackageSha256, NanResult.Module.PackageManifestFormat),
                 Item.Descriptor.Version));
             File.WriteAllText(
                 System.IO.Path.Combine(TemporaryDirectory, PluginDependencyStore.LockFileName),

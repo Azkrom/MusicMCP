@@ -5,7 +5,26 @@ namespace MusicMcp.PluginProtocol;
 
 public static class PluginProtocolVersion
 {
-    public const int Current = 1;
+    public const int Current = 2;
+    public const string DescriptorFormat = "MusicMcpPluginDescriptorV1";
+    public const string PackageManifestFormat = "MusicMcpPluginPackageManifestV1";
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PluginCompatibilityLevel>))]
+public enum PluginCompatibilityLevel
+{
+    Certified,
+    Compatible,
+    Unsupported,
+    Failed,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PluginRestartAction>))]
+public enum PluginRestartAction
+{
+    Tolerated,
+    RedescriptionRequired,
+    RenderRejected,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PluginFormat>))]
@@ -64,7 +83,9 @@ public sealed record PluginModuleIdentity(
     string ModuleSha256,
     string DescriptorSha256,
     PluginPlatform Platform,
-    PluginArchitecture Architecture);
+    PluginArchitecture Architecture,
+    string? PackageSha256 = null,
+    string PackageManifestFormat = PluginProtocolVersion.PackageManifestFormat);
 
 public sealed record PluginDependencyEntry(
     PluginIdentity Identity,
@@ -80,7 +101,8 @@ public sealed record PluginLocationEntry(
     string PluginRootId,
     string ModulePath,
     string ResolvedPath,
-    DateTimeOffset LastResolvedAtUtc);
+    DateTimeOffset LastResolvedAtUtc,
+    string? PackageSha256 = null);
 
 public sealed record PluginLocationMap(
     int ProtocolVersion,
@@ -97,7 +119,8 @@ public sealed record PluginDescriptorSnapshot(
     string? SupportUrl,
     IReadOnlyList<string> Features,
     string ApiVersion,
-    string DescriptorSha256);
+    string DescriptorSha256,
+    string DescriptorFormat = PluginProtocolVersion.DescriptorFormat);
 
 public sealed record PluginModuleSnapshot(
     string ModuleSha256,
@@ -105,7 +128,9 @@ public sealed record PluginModuleSnapshot(
     string BinaryFormat,
     PluginPlatform Platform,
     PluginArchitecture Architecture,
-    IReadOnlyList<PluginDescriptorSnapshot> Plugins);
+    IReadOnlyList<PluginDescriptorSnapshot> Plugins,
+    string? PackageSha256 = null,
+    string PackageManifestFormat = PluginProtocolVersion.PackageManifestFormat);
 
 public sealed record PluginWorkerRequest(
     int ProtocolVersion,
@@ -113,7 +138,9 @@ public sealed record PluginWorkerRequest(
     string Operation,
     PluginFormat Format,
     string ModulePath,
-    string ExpectedSha256);
+    string ExpectedSha256,
+    string? PackagePath = null,
+    string? ExpectedPackageSha256 = null);
 
 public sealed record PluginFailure(
     PluginFailureKind Kind,
@@ -149,7 +176,15 @@ public sealed record PluginDescribePluginRequest(
     PluginIdentity Identity,
     PluginModuleIdentity Module,
     string ModulePath,
-    string? StateOutputPath = null);
+    string? StateOutputPath = null,
+    string? PackagePath = null,
+    string? StateInputPath = null,
+    IReadOnlyDictionary<string, double>? ParameterValues = null);
+
+public sealed record PluginRestartObservation(
+    string Flag,
+    PluginRestartAction Action,
+    string Detail);
 
 public sealed record PluginPortDescriptor(
     uint Id,
@@ -171,7 +206,10 @@ public sealed record PluginDescribePluginResponse(
     uint? ReportedLatencySamples,
     ulong? ReportedTailSamples,
     bool SupportsOfflineRender,
-    PluginFailure? Failure = null);
+    PluginFailure? Failure = null,
+    PluginCompatibilityLevel Compatibility = PluginCompatibilityLevel.Compatible,
+    IReadOnlyList<string>? CompatibilityNotes = null,
+    IReadOnlyList<PluginRestartObservation>? RestartObservations = null);
 
 public sealed record PluginStateReference(
     string AssetId,
@@ -211,7 +249,8 @@ public sealed record PluginRenderInstrumentRequest(
     IReadOnlyList<PluginTransportPoint> Transport,
     IReadOnlyDictionary<string, double>? ParameterValues = null,
     PluginStateReference? State = null,
-    string? StatePath = null);
+    string? StatePath = null,
+    string? PackagePath = null);
 
 public sealed record PluginTransportPoint(
     ulong Frame,
@@ -229,7 +268,21 @@ public sealed record PluginRenderInstrumentResponse(
     long OutputFrames,
     float Peak,
     PluginRenderProvenance? Provenance,
-    PluginFailure? Failure = null);
+    PluginFailure? Failure = null,
+    PluginCompatibilityLevel Compatibility = PluginCompatibilityLevel.Compatible,
+    IReadOnlyList<PluginRestartObservation>? RestartObservations = null);
+
+public static class PluginDescriptorHash
+{
+    public static string Compute(ReadOnlySpan<byte> CanonicalDescriptor)
+    {
+        var Domain = System.Text.Encoding.UTF8.GetBytes($"MusicMcp.PluginDescriptor\0{PluginProtocolVersion.DescriptorFormat}\0");
+        var Input = new byte[Domain.Length + CanonicalDescriptor.Length];
+        Domain.CopyTo(Input, 0);
+        CanonicalDescriptor.CopyTo(Input.AsSpan(Domain.Length));
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Input));
+    }
+}
 
 public static class PluginProtocolJson
 {

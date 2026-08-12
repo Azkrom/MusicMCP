@@ -180,6 +180,7 @@ public sealed class RenderService(
                         new Dictionary<string, string>(StringComparer.Ordinal)
                         {
                             ["FluidSynthExecutable"] = Request.FluidSynthExecutable,
+                            ["BlockSize"] = Profile.BlockSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         }), CancellationToken);
                     Sessions.Add(Backend, Session);
                     OwnedSessions.Add(Session);

@@ -8,7 +8,8 @@ public sealed record ResolvedPluginModule(
     string PluginRootId,
     string RequestedModulePath,
     string BinaryPath,
-    string ResolvedPath);
+    string ResolvedPath,
+    string PackagePath);
 
 public sealed class PluginModuleResolver
 {
@@ -55,7 +56,7 @@ public sealed class PluginModuleResolver
     {
         if (!Path.GetExtension(ModulePath).Equals(".clap", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("CLAP modules must use the .clap extension.");
         var FullPath = Root.FileSystem.ResolveExistingFile(ModulePath);
-        return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), Normalize(ModulePath), FullPath);
+        return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), Normalize(ModulePath), FullPath, FullPath);
     }
 
     private static ResolvedPluginModule ResolveVst3(ApprovedRoot Root, string ModulePath)
@@ -65,7 +66,7 @@ public sealed class PluginModuleResolver
         if (File.Exists(CandidateFile))
         {
             var FullPath = Root.FileSystem.ResolveExistingFile(ModulePath);
-            return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), Normalize(ModulePath), FullPath);
+            return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), Normalize(ModulePath), FullPath, FullPath);
         }
 
         var Bundle = Root.FileSystem.ResolveDirectory(ModulePath, true);
@@ -81,7 +82,7 @@ public sealed class PluginModuleResolver
         if (Binaries.Length != 1) throw new InvalidDataException("A VST3 bundle must contain exactly one architecture-matched module binary.");
         var RelativeBinary = Root.FileSystem.GetRelativePath(Binaries[0]);
         var Resolved = Root.FileSystem.ResolveExistingFile(RelativeBinary);
-        return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), RelativeBinary, Resolved);
+        return new ResolvedPluginModule(Root.Id, Normalize(ModulePath), RelativeBinary, Resolved, Bundle);
     }
 
     private static void ValidateRootId(string Id)

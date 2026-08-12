@@ -8,9 +8,9 @@ public sealed class ProjectValidator
     public ValidationResult Validate(ProjectDocument Project, string? ProjectPath = null, bool RenderReady = false, string? ProfileId = null)
     {
         var Diagnostics = new List<Diagnostic>();
-        if (Project.SchemaVersion is not ("0.1.0" or "0.2.0" or "0.3.0" or "0.4.0"))
+        if (Project.SchemaVersion is not ("0.1.0" or "0.2.0" or "0.3.0" or "0.4.0" or "0.5.0"))
         {
-            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", "/SchemaVersion", $"Unsupported schema version '{Project.SchemaVersion}'.", "Use schema version 0.1.0, 0.2.0, 0.3.0, or 0.4.0.");
+            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", "/SchemaVersion", $"Unsupported schema version '{Project.SchemaVersion}'.", "Use schema version 0.1.0 through 0.5.0.");
         }
 
         if (string.IsNullOrWhiteSpace(Project.ProjectId))
@@ -30,7 +30,7 @@ public sealed class ProjectValidator
         ValidateTracks(Project, Diagnostics);
         ValidateProfiles(Project, Diagnostics);
         ValidateMixerGraph(Project, Diagnostics);
-        ValidateAutomation(Project, Diagnostics);
+        ValidateAutomation(Project, ProfileId, Diagnostics);
         ValidateArrangement(Project, Diagnostics);
 
         if (RenderReady)
@@ -310,6 +310,11 @@ public sealed class ProjectValidator
                     AddError(Diagnostics, "MUSIC_REFERENCE_MISSING", $"{Pointer}/PaletteRef", "Render binding references a missing palette entry.");
                 }
 
+                if (!string.Equals(Binding.Backend, "Plugin", StringComparison.Ordinal) && Binding.Plugin is not null)
+                {
+                    AddError(Diagnostics, "MUSIC_PLUGIN_BINDING_UNEXPECTED", $"{Pointer}/Plugin", "Plugin is only valid when Backend is Plugin.");
+                }
+
                 if (string.Equals(Binding.Backend, "FluidSynth", StringComparison.Ordinal))
                 {
                     if (string.IsNullOrWhiteSpace(Binding.AssetRef) || !AssetIds.Contains(Binding.AssetRef))
@@ -391,6 +396,10 @@ public sealed class ProjectValidator
                 else if (string.Equals(Binding.Backend, LayeredSamplerDefinition.Backend, StringComparison.Ordinal))
                 {
                     ValidateSamplerBinding(Project, Binding, Pointer, Assets, Diagnostics);
+                }
+                else if (string.Equals(Binding.Backend, "Plugin", StringComparison.Ordinal))
+                {
+                    ValidatePluginBinding(Project, Binding, Pointer, Assets, Diagnostics);
                 }
                 else
                 {
@@ -517,8 +526,9 @@ public sealed class ProjectValidator
         return false;
     }
 
-    private static void ValidateAutomation(ProjectDocument Project, List<Diagnostic> Diagnostics)
+    private static void ValidateAutomation(ProjectDocument Project, string? ProfileId, List<Diagnostic> Diagnostics)
     {
+        var PerformanceControls = new HashSet<string>(["Sustain", "Sostenuto", "SoftPedal", "Modulation", "Expression", "PitchBend", "ChannelPressure"], StringComparer.Ordinal);
         var Targets = Project.Tracks.Select(Item => $"{Item.Id}/Mixer/VolumeDb")
             .Concat(Project.Tracks.Select(Item => $"{Item.Id}/Mixer/Pan"))
             .Concat(Project.Buses.Select(Item => $"{Item.Id}/Mixer/VolumeDb"))
@@ -527,9 +537,15 @@ public sealed class ProjectValidator
         for (var Index = 0; Index < Project.Automation.Count; Index++)
         {
             var Lane = Project.Automation[Index];
-            if (!Targets.Contains(Lane.Target))
+            var Performance = TryGetPerformanceTarget(Project, Lane.Target, PerformanceControls);
+            if (!Targets.Contains(Lane.Target) && Performance is null)
             {
-                AddError(Diagnostics, "MUSIC_AUTOMATION_TARGET", $"/Automation/{Index}/Target", $"Automation target '{Lane.Target}' is not supported in phase two.");
+                AddError(Diagnostics, "MUSIC_AUTOMATION_TARGET", $"/Automation/{Index}/Target", $"Automation target '{Lane.Target}' is not supported.");
+            }
+            else if (Performance is not null && !Project.RenderProfiles.Where(Item => ProfileId is null || Item.Id == ProfileId).SelectMany(Item => Item.Bindings)
+                         .Any(Item => Item.PaletteRef == Performance.Value.Track.InstrumentRef && Item.Backend == "Plugin"))
+            {
+                AddError(Diagnostics, "MUSIC_PLUGIN_CONTROL_BACKEND", $"/Automation/{Index}/Target", $"Performance control '{Performance.Value.Control}' currently requires the Plugin backend.");
             }
 
             if (Lane.Interpolation is not ("Step" or "Linear"))
@@ -549,7 +565,31 @@ public sealed class ProjectValidator
                     AddError(Diagnostics, "MUSIC_AUTOMATION_ORDER", $"/Automation/{Index}/Points/{PointIndex}/At", "Automation points must be in strictly increasing order.");
                 }
             }
+
+            if (Performance is not null)
+            {
+                var Minimum = Performance.Value.Control == "PitchBend" ? -1d : 0d;
+                foreach (var (Point, PointIndex) in Lane.Points.Select((Item, PointIndex) => (Item, PointIndex)))
+                {
+                    if (!double.IsFinite(Point.Value) || Point.Value < Minimum || Point.Value > 1)
+                    {
+                        AddError(Diagnostics, "MUSIC_PLUGIN_CONTROL_RANGE", $"/Automation/{Index}/Points/{PointIndex}/Value",
+                            $"Performance control '{Performance.Value.Control}' must be in {Minimum}..1.");
+                    }
+                }
+            }
         }
+    }
+
+    private static (Track Track, string Control)? TryGetPerformanceTarget(ProjectDocument Project, string Target, IReadOnlySet<string> Controls)
+    {
+        const string Marker = "/Performance/";
+        var MarkerIndex = Target.LastIndexOf(Marker, StringComparison.Ordinal);
+        if (MarkerIndex <= 0) return null;
+        var TrackId = Target[..MarkerIndex];
+        var Control = Target[(MarkerIndex + Marker.Length)..];
+        var Track = Project.Tracks.FirstOrDefault(Item => Item.Id == TrackId);
+        return Track is not null && Controls.Contains(Control) ? (Track, Control) : null;
     }
 
     private static void ValidateArrangement(ProjectDocument Project, List<Diagnostic> Diagnostics)
@@ -582,6 +622,7 @@ public sealed class ProjectValidator
 
         var RequiredAssets = Profile.Bindings.Where(Item => !string.IsNullOrWhiteSpace(Item.AssetRef)).Select(Item => Item.AssetRef!)
             .Concat(Profile.Bindings.SelectMany(Item => Item.Sampler?.Zones ?? []).Select(Item => Item.AssetRef))
+            .Concat(Profile.Bindings.Where(Item => !string.IsNullOrWhiteSpace(Item.Plugin?.StateAssetRef)).Select(Item => Item.Plugin!.StateAssetRef!))
             .Concat(Project.Tracks.SelectMany(Item => Item.AudioClips).Select(Item => Item.AssetRef))
             .ToHashSet(StringComparer.Ordinal);
         var Root = Path.GetFullPath(Path.GetDirectoryName(ProjectPath) ?? ".");
@@ -636,7 +677,7 @@ public sealed class ProjectValidator
         IReadOnlyDictionary<string, ProjectAsset> Assets,
         List<Diagnostic> Diagnostics)
     {
-        if (Project.SchemaVersion is not ("0.3.0" or "0.4.0"))
+        if (Project.SchemaVersion is not ("0.3.0" or "0.4.0" or "0.5.0"))
         {
             AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", $"{Pointer}/Backend", "LayeredSampler bindings require schema version 0.3.0 or newer.");
         }
@@ -732,6 +773,77 @@ public sealed class ProjectValidator
 
         ValidateSamplerCoverage(Project, Binding, Pointer, Diagnostics);
     }
+
+    private static void ValidatePluginBinding(
+        ProjectDocument Project,
+        RenderBinding Binding,
+        string Pointer,
+        IReadOnlyDictionary<string, ProjectAsset> Assets,
+        List<Diagnostic> Diagnostics)
+    {
+        if (Project.SchemaVersion != "0.5.0")
+        {
+            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", $"{Pointer}/Backend", "Plugin bindings require schema version 0.5.0.");
+        }
+        var Plugin = Binding.Plugin;
+        if (Plugin is null)
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_BINDING_MISSING", $"{Pointer}/Plugin", "Backend Plugin requires a Plugin object.");
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(Binding.AssetRef) || Binding.Sampler is not null || !string.IsNullOrWhiteSpace(Binding.Preset) || Binding.Parameters is { Count: > 0 } || Binding.Bank != 0 || Binding.Program != 0)
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_BINDING_CONFLICT", Pointer, "Plugin bindings cannot use AssetRef, Sampler, Preset, top-level Parameters, Bank, or Program.");
+        }
+        if (Plugin.Format is not ("Clap" or "Vst3"))
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_FORMAT", $"{Pointer}/Plugin/Format", "Plugin Format must be Clap or Vst3 with exact casing.");
+        }
+        if (string.IsNullOrWhiteSpace(Plugin.PluginId) || Plugin.PluginId.Length > 512)
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_ID", $"{Pointer}/Plugin/PluginId", "PluginId must contain 1..512 characters.");
+        }
+        if (Plugin.Format == "Vst3" && (!IsHex(Plugin.ClassId, 32) || !string.Equals(Plugin.ClassId, Plugin.PluginId, StringComparison.OrdinalIgnoreCase)))
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_CLASS_ID", $"{Pointer}/Plugin/ClassId", "VST3 ClassId must be 32 hexadecimal characters and match PluginId.");
+        }
+        if (!IsHex(Plugin.PackageSha256, 64) || !IsHex(Plugin.BinarySha256, 64) || !IsHex(Plugin.DescriptorSha256, 64))
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_HASH", $"{Pointer}/Plugin", "PackageSha256, BinarySha256, and DescriptorSha256 must be 64 hexadecimal characters.");
+        }
+        if (Plugin.PackageManifestFormat != "MusicMcpPluginPackageManifestV1" || Plugin.DescriptorFormat != "MusicMcpPluginDescriptorV1")
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_CANONICAL_FORMAT", $"{Pointer}/Plugin", "Plugin canonical format identifiers are unsupported.");
+        }
+        if (Plugin.Parameters.Count > 256)
+        {
+            AddError(Diagnostics, "MUSIC_PLUGIN_PARAMETER_COUNT", $"{Pointer}/Plugin/Parameters", "Plugin bindings support at most 256 static parameters.");
+        }
+        foreach (var Parameter in Plugin.Parameters)
+        {
+            if (!double.IsFinite(Parameter.Value) || Plugin.Format == "Vst3" && (!uint.TryParse(Parameter.Key, out _) || Parameter.Value is < 0 or > 1))
+            {
+                AddError(Diagnostics, "MUSIC_PLUGIN_PARAMETER", $"{Pointer}/Plugin/Parameters/{Parameter.Key}", "VST3 parameters require uint IDs and normalized finite values in 0..1.");
+            }
+        }
+        if (Plugin.StateAssetRef is not null)
+        {
+            if (!Assets.TryGetValue(Plugin.StateAssetRef, out var Asset))
+            {
+                AddError(Diagnostics, "MUSIC_REFERENCE_MISSING", $"{Pointer}/Plugin/StateAssetRef", $"Plugin state asset '{Plugin.StateAssetRef}' is missing.");
+            }
+            else if (Asset.Kind != "PluginState")
+            {
+                AddError(Diagnostics, "MUSIC_PLUGIN_STATE_KIND", $"{Pointer}/Plugin/StateAssetRef", "Plugin state assets must use Kind PluginState.");
+            }
+            else if (Plugin.Format == "Vst3" && !Path.GetExtension(Asset.Path).Equals(".vstpreset", StringComparison.OrdinalIgnoreCase))
+            {
+                AddError(Diagnostics, "MUSIC_PLUGIN_STATE_FORMAT", $"{Pointer}/Plugin/StateAssetRef", "VST3 state assets must use the .vstpreset extension.");
+            }
+        }
+    }
+
+    private static bool IsHex(string? Value, int Length) => Value is not null && Value.Length == Length && Value.All(Uri.IsHexDigit);
 
     private static void ValidateSamplerCoverage(ProjectDocument Project, RenderBinding Binding, string Pointer, List<Diagnostic> Diagnostics)
     {
