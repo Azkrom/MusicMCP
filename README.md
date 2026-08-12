@@ -4,6 +4,14 @@ MusicMCP is a local-first music composition and rendering engine designed for AI
 
 It is not a traditional DAW and the AI does not generate raw audio. Songs remain human-readable, Git-friendly project files while renderers can improve independently.
 
+## Ask Codex to install it
+
+You can give Codex this instruction and let it handle the setup:
+
+> Install [gmoddev/MusicMCP](https://github.com/gmoddev/MusicMCP) and all of its requirements, including VST3 support, then configure it as an MCP server for this Codex installation.
+
+Codex may ask for permission before downloading software or changing its MCP configuration. VST3 support can be installed and configured automatically, but third-party instruments and effects must be installed and licensed separately.
+
 ## What you can do
 
 - Ask Codex to create or revise complete structured songs.
