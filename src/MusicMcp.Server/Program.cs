@@ -42,6 +42,7 @@ public static class Program
         Builder.Services.AddSingleton<MidiImporter>();
         Builder.Services.AddSingleton<ChordVoicer>();
         Builder.Services.AddSingleton<PatternTransformer>();
+        Builder.Services.AddSingleton<BeatMaterializer>();
         Builder.Services.AddSingleton<MusicXmlExporter>();
         Builder.Services.AddSingleton<DawProjectExporter>();
         Builder.Services.AddSingleton<InterchangeExporter>();

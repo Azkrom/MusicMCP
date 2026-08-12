@@ -75,6 +75,29 @@ public sealed record MusicWriteRequest(
     IReadOnlyList<DrumHit>? DrumHits = null,
     bool DryRun = false);
 
+public sealed record BeatWriteRequest(
+    string ProjectPath,
+    string ExpectedRevision,
+    string PatternId,
+    string Mode,
+    string StepQ,
+    IReadOnlyList<BeatLaneInput> Lanes,
+    double SwingPercent = 50,
+    string? StartQ = null,
+    string? EndQ = null,
+    int Seed = 0,
+    string IdPrefix = "Beat",
+    GrooveInput? Groove = null,
+    bool DryRun = false);
+
+public sealed record BeatWriteResult(
+    ProjectMutationResult Mutation,
+    int GeneratedHitCount,
+    int OmittedByProbabilityCount,
+    IReadOnlyList<string> OmittedByProbability,
+    int ReplacedHitCount,
+    BeatTimingSummary Timing);
+
 public sealed record ChordWriteRequest(
     string ProjectPath,
     string ExpectedRevision,

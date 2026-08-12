@@ -127,6 +127,20 @@ public sealed record DrumHit
     public int Velocity { get; init; } = 90;
 
     public string? Articulation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double GainDb { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double Pan { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double TuneCents { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long SampleStartOffsetSamples { get; init; }
+
+    public double? DecayMs { get; init; }
 }
 
 public sealed record Track

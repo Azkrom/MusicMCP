@@ -8,9 +8,9 @@ public sealed class ProjectValidator
     public ValidationResult Validate(ProjectDocument Project, string? ProjectPath = null, bool RenderReady = false, string? ProfileId = null)
     {
         var Diagnostics = new List<Diagnostic>();
-        if (Project.SchemaVersion is not ("0.1.0" or "0.2.0" or "0.3.0"))
+        if (Project.SchemaVersion is not ("0.1.0" or "0.2.0" or "0.3.0" or "0.4.0"))
         {
-            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", "/SchemaVersion", $"Unsupported schema version '{Project.SchemaVersion}'.", "Use schema version 0.1.0, 0.2.0, or 0.3.0.");
+            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", "/SchemaVersion", $"Unsupported schema version '{Project.SchemaVersion}'.", "Use schema version 0.1.0, 0.2.0, 0.3.0, or 0.4.0.");
         }
 
         if (string.IsNullOrWhiteSpace(Project.ProjectId))
@@ -190,6 +190,20 @@ public sealed class ProjectValidator
                 }
 
                 ValidateArticulation(Hit.Articulation ?? "Default", $"{Pointer}/Articulation", Diagnostics);
+
+                if (!double.IsFinite(Hit.GainDb) || Hit.GainDb is < -60 or > 24 ||
+                    !double.IsFinite(Hit.Pan) || Hit.Pan is < -1 or > 1 ||
+                    !double.IsFinite(Hit.TuneCents) || Hit.TuneCents is < -2_400 or > 2_400 ||
+                    Hit.SampleStartOffsetSamples is < 0 or > 10_000_000 ||
+                    Hit.DecayMs is double Decay && (!double.IsFinite(Decay) || Decay is < 0 or > 30_000))
+                {
+                    AddError(Diagnostics, "MUSIC_HIT_EXPRESSION_RANGE", Pointer, "Drum-hit gain, pan, tuning, sample-start offset, or decay is outside its supported range.");
+                }
+
+                if (Project.SchemaVersion != "0.4.0" && HasExpression(Hit))
+                {
+                    AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", Pointer, "Non-default drum-hit expression requires schema version 0.4.0.");
+                }
 
                 if (!Rational.TryParse(Hit.OffsetQ, out var Offset) || Offset < Rational.Zero ||
                     !Rational.TryParse(Hit.DurationQ, out var Duration) || Duration <= Rational.Zero || Offset + Duration > Length)
@@ -381,6 +395,11 @@ public sealed class ProjectValidator
                 else
                 {
                     AddError(Diagnostics, "MUSIC_BACKEND_UNSUPPORTED", $"{Pointer}/Backend", $"Renderer backend '{Binding.Backend}' is unsupported.");
+                }
+
+                if (!string.Equals(Binding.Backend, LayeredSamplerDefinition.Backend, StringComparison.Ordinal) && BindingUsesExpressiveDrums(Project, Binding))
+                {
+                    AddError(Diagnostics, "MUSIC_HIT_EXPRESSION_UNSUPPORTED", $"{Pointer}/Backend", $"Renderer backend '{Binding.Backend}' does not support non-default drum-hit expression; use LayeredSampler or remove the expression values.");
                 }
 
                 if (Binding.Bank is < 0 or > 16_383 || Binding.Program is < 0 or > 127)
@@ -617,9 +636,9 @@ public sealed class ProjectValidator
         IReadOnlyDictionary<string, ProjectAsset> Assets,
         List<Diagnostic> Diagnostics)
     {
-        if (Project.SchemaVersion != "0.3.0")
+        if (Project.SchemaVersion is not ("0.3.0" or "0.4.0"))
         {
-            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", $"{Pointer}/Backend", "LayeredSampler bindings require schema version 0.3.0.");
+            AddError(Diagnostics, "MUSIC_SCHEMA_VERSION", $"{Pointer}/Backend", "LayeredSampler bindings require schema version 0.3.0 or newer.");
         }
 
         if (!string.IsNullOrWhiteSpace(Binding.AssetRef))
@@ -762,6 +781,20 @@ public sealed class ProjectValidator
             MidiNote >= Low && MidiNote <= High && Velocity >= Zone.MinimumVelocity && Velocity <= Zone.MaximumVelocity &&
             string.Equals(Articulation, Zone.Articulation, StringComparison.Ordinal);
     }
+
+    private static bool BindingUsesExpressiveDrums(ProjectDocument Project, RenderBinding Binding)
+    {
+        var Patterns = Project.Patterns.ToDictionary(Item => Item.Id, StringComparer.Ordinal);
+        return Project.Tracks
+            .Where(Item => string.Equals(Item.InstrumentRef, Binding.PaletteRef, StringComparison.Ordinal))
+            .SelectMany(Item => Item.Clips)
+            .Where(Item => Patterns.ContainsKey(Item.PatternRef))
+            .SelectMany(Item => Patterns[Item.PatternRef].DrumHits)
+            .Any(HasExpression);
+    }
+
+    private static bool HasExpression(DrumHit Hit) =>
+        Hit.GainDb != 0 || Hit.Pan != 0 || Hit.TuneCents != 0 || Hit.SampleStartOffsetSamples != 0 || Hit.DecayMs is not null;
 
     private static void ValidateArticulation(string Articulation, string Pointer, List<Diagnostic> Diagnostics)
     {

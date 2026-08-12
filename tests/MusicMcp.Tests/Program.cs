@@ -36,6 +36,7 @@ public static class Program
             ("Patterns compile across a tempo change", TestCompilation),
             ("Chord voicing is explicit, deterministic, and voice-led", TestChordVoicing),
             ("Pattern transforms are selected, quantized, seeded, and repeatable", TestPatternTransforms),
+            ("Beat writing materializes deterministic swing, ratchets, probability, and expression", TestBeatProduction),
             ("MIDI export preserves phase-one events", TestMidiExport),
             ("MIDI inspection and pattern import preserve supported notes", TestMidiImport),
             ("Schema 0.2 validates native synth bindings without assets", TestBuiltinSynthValidation),
@@ -126,6 +127,72 @@ public static class Program
         var BarFiveNote = Plan.Tracks.Single(Item => Item.Id == "Track.Keys").Notes.First(Item => Item.StartTick >= 16 * 960);
         Equal(16 * 960L, BarFiveNote.StartTick);
         True(BarFiveNote.StartSample > 0, "Tempo timeline did not produce a sample position.");
+    }
+
+    private static void TestBeatProduction()
+    {
+        var Materializer = new BeatMaterializer();
+        var Options = new BeatMaterializeOptions(
+            "Project.Beats",
+            "Pattern.Main",
+            "4",
+            960,
+            "1/4",
+            [
+                new BeatLaneInput("Kick", "x---"),
+                new BeatLaneInput("Snare", "----X-------X---"),
+                new BeatLaneInput("ClosedHat", "xxxxxxxxxxxxxxxx", VelocityCycle: [84, 61, 76, 58], Overrides:
+                [
+                    new BeatStepOverride(14, RatchetCount: 3, GainDb: -2, Pan: 0.12, TuneCents: 75, SampleStartOffsetSamples: 9, DecayMs: 45),
+                ]),
+            ],
+            SwingPercent: 58,
+            Seed: 1842,
+            IdPrefix: "Beat.Test");
+        var First = Materializer.Materialize(Options);
+        var Second = Materializer.Materialize(Options);
+        Equal(24, First.Hits.Count);
+        True(First.Hits.SequenceEqual(Second.Hits), "Identical beat requests produced different explicit hits.");
+        Equal("139/480", First.Hits.Single(Item => Item.Id == "Beat.Test.2.ClosedHat.0001.R0").OffsetQ);
+        var Expressive = First.Hits.Where(Item => Item.Id.StartsWith("Beat.Test.2.ClosedHat.0014.", StringComparison.Ordinal)).ToArray();
+        Equal(3, Expressive.Length);
+        True(Expressive.All(Item => Item.GainDb == -2 && Item.Pan == 0.12 && Item.TuneCents == 75 && Item.SampleStartOffsetSamples == 9 && Item.DecayMs == 45), "Ratchet hits lost per-hit expression.");
+
+        var ProbabilityOverrides = Enumerable.Range(0, 16).Select(Item => new BeatStepOverride(Item, Probability: 0.5)).ToArray();
+        var ProbabilityOptions = Options with
+        {
+            Lanes = [new BeatLaneInput("Perc", "xxxxxxxxxxxxxxxx", Overrides: ProbabilityOverrides)],
+            Seed = 77,
+        };
+        var ProbabilityFirst = Materializer.Materialize(ProbabilityOptions);
+        var ProbabilitySecond = Materializer.Materialize(ProbabilityOptions);
+        True(ProbabilityFirst.Hits.SequenceEqual(ProbabilitySecond.Hits), "Seeded probability rerolled an identical beat request.");
+        Equal(16, ProbabilityFirst.Hits.Count + ProbabilityFirst.OmittedByProbability.Count);
+        Throws<ArgumentOutOfRangeException>(() => Materializer.Materialize(Options with
+        {
+            Lanes = [new BeatLaneInput("Hat", "x", Overrides: [new BeatStepOverride(0, RatchetCount: 7)])],
+        }));
+
+        var SamplerProject = GetSamplerProject();
+        var ExpressivePatterns = SamplerProject.Patterns.Select(Pattern => Pattern.Id == "Pattern.Hats"
+            ? Pattern with
+            {
+                DrumHits = Pattern.DrumHits.Select((Hit, Index) => Index == 0
+                    ? Hit with { GainDb = -6, Pan = -0.4, TuneCents = 120, SampleStartOffsetSamples = 11, DecayMs = 30 }
+                    : Hit).ToArray(),
+            }
+            : Pattern).ToArray();
+        var ExpressiveProject = SamplerProject with { Patterns = ExpressivePatterns };
+        var Validator = new ProjectValidator();
+        True(Validator.Validate(ExpressiveProject).IsValid, "Schema 0.4 LayeredSampler expression did not validate.");
+        var OldSchema = ExpressiveProject with { SchemaVersion = "0.3.0" };
+        True(Validator.Validate(OldSchema).Diagnostics.Any(Item => Item.Code == "MUSIC_SCHEMA_VERSION"), "Schema 0.3 accepted non-default hit expression.");
+        var Plan = new ProjectCompiler(Validator).Compile(ExpressiveProject, "Profile.Preview");
+        var Compiled = Plan.Tracks.Single(Item => Item.Id == "Track.Hats").Notes.OrderBy(Item => Item.StartSample).First();
+        Equal(CompiledEventKind.Drum, Compiled.EventKind);
+        Equal("OpenHat", Compiled.LogicalSound!);
+        Equal(-6d, Compiled.Performance.GainDb);
+        Equal(11L, Compiled.Performance.SampleStartOffsetSamples);
     }
 
     private static void TestMidiExport()
@@ -568,6 +635,7 @@ public static class Program
             var ProjectPath = System.IO.Path.Combine(TemporaryDirectory, "Project.json");
             File.WriteAllText(ProjectPath, Loader.Format(Project));
             using (JsonDocument.Parse(File.ReadAllText(GetSchemaPath("Project-0.3.schema.json"))))
+            using (JsonDocument.Parse(File.ReadAllText(GetSchemaPath("Project-0.4.schema.json"))))
             {
             }
 
@@ -642,6 +710,8 @@ public static class Program
             var Drums = RenderTrack(DrumTrack, 333);
             var DrumNotes = DrumTrack.Notes.OrderBy(Item => Item.StartSample).ToArray();
             True(Drums.Left[checked((int)DrumNotes[0].StartSample + 10)] > 0, "Open-hat sample did not start.");
+            True(Drums.Left[checked((int)DrumNotes[0].StartSample + 10)] > Drums.Right[checked((int)DrumNotes[0].StartSample + 10)], "Per-hit pan was not applied by LayeredSampler.");
+            True(Math.Abs(Drums.Left[checked((int)DrumNotes[0].StartSample + 2_000)]) < 0.000001f, "Per-hit decay did not end the sampler voice.");
             True(Drums.Left[checked((int)DrumNotes[1].StartSample + 10)] < 0, "Closed hat did not choke the open hat before playback.");
 
             IInstrumentRenderer[] Renderers = [new LayeredSamplerRenderer(new LayeredSamplerVoicePlanner())];
@@ -664,8 +734,8 @@ public static class Program
 
     private static ProjectDocument GetSamplerProject() => new()
     {
-        Schema = "https://musicmcp.local/schema/project-0.3.json",
-        SchemaVersion = "0.3.0",
+        Schema = "https://musicmcp.local/schema/project-0.4.json",
+        SchemaVersion = "0.4.0",
         ProjectId = "Tests.LayeredSampler",
         Metadata = new ProjectMetadata { Title = "Layered sampler test" },
         TempoMap = [new TempoChange { At = new MusicalPosition(), Bpm = 120 }],
@@ -695,7 +765,7 @@ public static class Program
                 LengthQ = "1",
                 DrumHits =
                 [
-                    new DrumHit { Id = "Hat.Open", Sound = "OpenHat", OffsetQ = "0", DurationQ = "1/2" },
+                    new DrumHit { Id = "Hat.Open", Sound = "OpenHat", OffsetQ = "0", DurationQ = "1/2", GainDb = -2, Pan = -0.25, TuneCents = 100, SampleStartOffsetSamples = 5, DecayMs = 30 },
                     new DrumHit { Id = "Hat.Closed", Sound = "ClosedHat", OffsetQ = "1/4", DurationQ = "1/8" },
                 ],
             },
@@ -1029,6 +1099,7 @@ public static class Program
                 new MidiImporter(),
                 new ChordVoicer(),
                 new PatternTransformer(),
+                new BeatMaterializer(),
                 Authoring,
                 new InterchangeExporter(new MusicXmlExporter(), new DawProjectExporter()));
             var Revision = Service.Inspect("Project.json", MaximumEvents: 0).Revision;
@@ -1139,6 +1210,7 @@ public static class Program
                 new MidiImporter(),
                 new ChordVoicer(),
                 new PatternTransformer(),
+                new BeatMaterializer(),
                 new SamplerAuthoringService(Loader, new AudioAnalyzer()),
                 Exporter);
             var Revision = Service.Inspect("Project.json", MaximumEvents: 0).Revision;
@@ -1173,6 +1245,7 @@ public static class Program
                 new MidiImporter(),
                 new ChordVoicer(),
                 new PatternTransformer(),
+                new BeatMaterializer(),
                 new SamplerAuthoringService(Loader, new AudioAnalyzer()),
                 new InterchangeExporter(new MusicXmlExporter(), new DawProjectExporter()));
             var Created = Service.Create(new ProjectCreateRequest("Song/Project.json", "Agent Test", "Project.AgentTest", 118));
@@ -1183,9 +1256,22 @@ public static class Program
                 [new ProjectOperation { Type = "AddPattern", Id = "Pattern.Main", LengthQ = "4" }]));
             True(Applied.Applied, "ProjectApply did not commit a valid batch.");
 
-            var Written = Service.WriteMusic(new MusicWriteRequest(
+            var BeatWritten = Service.WriteBeat(new BeatWriteRequest(
                 "Song/Project.json",
                 Applied.NewRevision,
+                "Pattern.Main",
+                "ReplaceAllDrums",
+                "1/4",
+                [new BeatLaneInput("Kick", "x---"), new BeatLaneInput("Snare", "----x---")],
+                SwingPercent: 58,
+                Seed: 31));
+            True(BeatWritten.Mutation.Applied, "BeatWrite did not commit.");
+            Equal(6, BeatWritten.GeneratedHitCount);
+            Equal("0.4.0", Loader.Load(System.IO.Path.Combine(TemporaryDirectory, "Song", "Project.json")).SchemaVersion);
+
+            var Written = Service.WriteMusic(new MusicWriteRequest(
+                "Song/Project.json",
+                BeatWritten.Mutation.NewRevision,
                 "Pattern.Main",
                 "ReplaceAll",
                 [new MusicMcp.Domain.NoteEvent { Id = "Note.1", Pitch = "C4", OffsetQ = "0", DurationQ = "1", Velocity = 90 }]));

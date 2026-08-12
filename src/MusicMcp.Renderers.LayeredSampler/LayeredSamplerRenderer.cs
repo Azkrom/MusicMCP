@@ -145,6 +145,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 }
 
                 ValidateSourceRanges(Sampler, Assets);
+                ValidatePlanExpressionRanges(Plans, Assets);
                 var Provenance = new InstrumentRenderProvenance(LayeredSamplerDefinition.Backend, "ZoneMap", GetParametersHash(Binding));
                 var Prepared = new PreparedTrack(
                     Track,
@@ -186,6 +187,19 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 if (Zone.OneShot && Zone.LoopStartSample is not null)
                 {
                     throw new InvalidDataException($"Sampler zone '{Zone.Id}' cannot combine OneShot with looping.");
+                }
+            }
+        }
+
+        private static void ValidatePlanExpressionRanges(IReadOnlyList<SamplerVoicePlan> Plans, IReadOnlyDictionary<string, PreparedSampleAsset> Assets)
+        {
+            foreach (var Plan in Plans)
+            {
+                var SourceEnd = Plan.Zone.SourceEndSample ?? Assets[Plan.Zone.AssetRef].Source.Length;
+                var EffectiveStart = checked(Plan.Zone.SourceStartSample + Plan.Note.Performance.SampleStartOffsetSamples);
+                if (EffectiveStart >= SourceEnd)
+                {
+                    throw new InvalidDataException($"Sampler event '{Plan.Note.Id}' starts outside zone '{Plan.Zone.Id}'.");
                 }
             }
         }
@@ -272,7 +286,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 checked((int)Get(Parameters, "VoiceLimit", 64)));
         }
 
-        public double GetEnvelope(long Age, long NoteDuration, bool OneShot, long? ChokeAge)
+        public double GetEnvelope(long Age, long NoteDuration, bool OneShot, long? ChokeAge, long? DecayOverrideSamples = null)
         {
             var ReleaseAt = OneShot ? long.MaxValue : NoteDuration;
             var ReleaseLength = ReleaseSamples;
@@ -284,7 +298,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
 
             if (Age < ReleaseAt)
             {
-                return GetHeldEnvelope(Age);
+                return GetHeldEnvelope(Age, DecayOverrideSamples);
             }
 
             var ReleaseAge = Age - ReleaseAt;
@@ -293,29 +307,45 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 return 0;
             }
 
-            return GetHeldEnvelope(ReleaseAt) * Math.Exp(-6.907755278982137 * ReleaseAge / ReleaseLength);
+            return GetHeldEnvelope(ReleaseAt, DecayOverrideSamples) * Math.Exp(-6.907755278982137 * ReleaseAge / ReleaseLength);
         }
 
-        public bool IsEnvelopeComplete(long Age, long NoteDuration, bool OneShot, long? ChokeAge)
+        public bool IsEnvelopeComplete(long Age, long NoteDuration, bool OneShot, long? ChokeAge, long? DecayOverrideSamples = null)
         {
             if (ChokeAge is long Choke)
             {
                 return Age >= Choke + ChokeReleaseSamples;
             }
 
+            if (DecayOverrideSamples is long Override)
+            {
+                return Age >= AttackSamples + Override;
+            }
+
             return !OneShot && Age >= NoteDuration + ReleaseSamples;
         }
 
-        private double GetHeldEnvelope(long Age)
+        private double GetHeldEnvelope(long Age, long? DecayOverrideSamples)
         {
             if (AttackSamples > 0 && Age < AttackSamples)
             {
                 return Age / (double)AttackSamples;
             }
 
-            if (DecaySamples > 0 && Age < AttackSamples + DecaySamples)
+            if (DecayOverrideSamples is long Override)
             {
-                return 1 - ((1 - Sustain) * ((Age - AttackSamples) / (double)DecaySamples));
+                if (Override == 0)
+                {
+                    return 0;
+                }
+
+                return Math.Exp(-6.907755278982137 * (Age - AttackSamples) / Override);
+            }
+
+            var EffectiveDecaySamples = DecaySamples;
+            if (EffectiveDecaySamples > 0 && Age < AttackSamples + EffectiveDecaySamples)
+            {
+                return 1 - ((1 - Sustain) * ((Age - AttackSamples) / (double)EffectiveDecaySamples));
             }
 
             return Sustain;
@@ -463,8 +493,9 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
             {
                 var Asset = Assets[Plan.Zone.AssetRef];
                 var SourceEnd = Plan.Zone.SourceEndSample ?? Asset.Source.Length;
-                var SourceFrames = SourceEnd - Plan.Zone.SourceStartSample;
-                var PitchRatio = Math.Pow(2, (Plan.Note.MidiNote - Pitch.ParseMidiNote(Plan.Zone.RootPitch) + (Plan.Zone.TuneCents / 100d)) / 12d);
+                var EffectiveSourceStart = checked(Plan.Zone.SourceStartSample + Plan.Note.Performance.SampleStartOffsetSamples);
+                var SourceFrames = SourceEnd - EffectiveSourceStart;
+                var PitchRatio = Math.Pow(2, (Plan.Note.MidiNote - Pitch.ParseMidiNote(Plan.Zone.RootPitch) + ((Plan.Zone.TuneCents + Plan.Note.Performance.TuneCents) / 100d)) / 12d);
                 var Increment = (Asset.Source.SampleRate / (double)OutputSampleRate) * PitchRatio;
                 var NaturalDuration = Math.Max(1L, checked((long)Math.Ceiling(SourceFrames / Increment)));
                 var Duration = Plan.Zone.LoopStartSample is not null
@@ -489,6 +520,8 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
         private readonly double LeftPan;
         private readonly double RightPan;
         private readonly double LoopCrossfadeFrames;
+        private readonly long EffectiveSourceStart;
+        private readonly long? DecayOverrideSamples;
         private readonly float[] CacheLeft = new float[CacheFrames];
         private readonly float[] CacheRight = new float[CacheFrames];
         private long CacheStart = -1;
@@ -499,11 +532,16 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
         {
             this.Plan = Plan;
             this.Asset = Asset;
-            Increment = (Asset.Source.SampleRate / (double)OutputSampleRate) * Math.Pow(2, (Plan.Note.MidiNote - Pitch.ParseMidiNote(Plan.Zone.RootPitch) + (Plan.Zone.TuneCents / 100d)) / 12d);
-            Gain = Configuration.Gain * Math.Pow(10, Plan.Zone.GainDb / 20d) * (Plan.Note.Velocity / 127d);
-            var Angle = (Plan.Zone.Pan + 1) * Math.PI / 4;
+            EffectiveSourceStart = checked(Plan.Zone.SourceStartSample + Plan.Note.Performance.SampleStartOffsetSamples);
+            Increment = (Asset.Source.SampleRate / (double)OutputSampleRate) * Math.Pow(2, (Plan.Note.MidiNote - Pitch.ParseMidiNote(Plan.Zone.RootPitch) + ((Plan.Zone.TuneCents + Plan.Note.Performance.TuneCents) / 100d)) / 12d);
+            Gain = Configuration.Gain * Math.Pow(10, (Plan.Zone.GainDb + Plan.Note.Performance.GainDb) / 20d) * (Plan.Note.Velocity / 127d);
+            var EffectivePan = Math.Clamp(Plan.Zone.Pan + Plan.Note.Performance.Pan, -1, 1);
+            var Angle = (EffectivePan + 1) * Math.PI / 4;
             LeftPan = Math.Cos(Angle) * Math.Sqrt(2);
             RightPan = Math.Sin(Angle) * Math.Sqrt(2);
+            DecayOverrideSamples = Plan.Note.Performance.DecayMs is double DecayMs
+                ? checked((long)Math.Round(DecayMs * OutputSampleRate / 1_000d, MidpointRounding.ToEven))
+                : null;
             LoopCrossfadeFrames = Math.Min(
                 Configuration.LoopCrossfadeSeconds * Asset.Source.SampleRate,
                 Plan.Zone.LoopStartSample is int LoopStart && Plan.Zone.LoopEndSample is int LoopEnd ? (LoopEnd - LoopStart) / 2d : 0);
@@ -520,7 +558,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
         public double GetEnvelope(long Position, SamplerConfiguration Configuration)
         {
             var Age = Position - Plan.Note.StartSample;
-            return Configuration.GetEnvelope(Age, Plan.Note.DurationSamples, Plan.Zone.OneShot, ChokeAt is null ? null : ChokeAt.Value - Plan.Note.StartSample);
+            return Configuration.GetEnvelope(Age, Plan.Note.DurationSamples, Plan.Zone.OneShot, ChokeAt is null ? null : ChokeAt.Value - Plan.Note.StartSample, DecayOverrideSamples);
         }
 
         public bool TryRead(long Position, SamplerConfiguration Configuration, out double Left, out double Right)
@@ -535,7 +573,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
             }
 
             long? ChokeAge = ChokeAt is null ? null : ChokeAt.Value - Plan.Note.StartSample;
-            if (Configuration.IsEnvelopeComplete(Age, Plan.Note.DurationSamples, Plan.Zone.OneShot, ChokeAge))
+            if (Configuration.IsEnvelopeComplete(Age, Plan.Note.DurationSamples, Plan.Zone.OneShot, ChokeAge, DecayOverrideSamples))
             {
                 Left = 0;
                 Right = 0;
@@ -549,7 +587,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 return true;
             }
 
-            var SourcePosition = Plan.Zone.SourceStartSample + (Age * Increment);
+            var SourcePosition = EffectiveSourceStart + (Age * Increment);
             var SourceEnd = Plan.Zone.SourceEndSample ?? Asset.Source.Length;
             SourcePosition = MapLoop(SourcePosition, SourceEnd);
             if (SourcePosition >= SourceEnd)
@@ -615,7 +653,7 @@ public sealed class LayeredSamplerRenderer(LayeredSamplerVoicePlanner VoicePlann
                 }
             }
 
-            return Math.Clamp(Index, Plan.Zone.SourceStartSample, SourceEnd - 1);
+            return Math.Clamp(Index, EffectiveSourceStart, SourceEnd - 1);
         }
 
         private (float Left, float Right) GetFrame(long Index)

@@ -135,7 +135,22 @@ public sealed class ProjectCompiler(ProjectValidator Validator)
                         ]);
                     }
 
-                    AddNote(Notes, Track.Id, Clip, Repetition, DrumHit.Id, MidiNote, DrumHit.Velocity, DrumHit.Articulation ?? "Default", RepetitionStart + Rational.Parse(DrumHit.OffsetQ), Rational.Parse(DrumHit.DurationQ), TempoTimeline, PulsesPerQuarter);
+                    AddNote(
+                        Notes,
+                        Track.Id,
+                        Clip,
+                        Repetition,
+                        DrumHit.Id,
+                        MidiNote,
+                        DrumHit.Velocity,
+                        DrumHit.Articulation ?? "Default",
+                        RepetitionStart + Rational.Parse(DrumHit.OffsetQ),
+                        Rational.Parse(DrumHit.DurationQ),
+                        TempoTimeline,
+                        PulsesPerQuarter,
+                        CompiledEventKind.Drum,
+                        DrumHit.Sound,
+                        new CompiledEventExpression(DrumHit.GainDb, DrumHit.Pan, DrumHit.TuneCents, DrumHit.SampleStartOffsetSamples, DrumHit.DecayMs));
                 }
             }
         }
@@ -155,7 +170,10 @@ public sealed class ProjectCompiler(ProjectValidator Validator)
         Rational StartQuarter,
         Rational DurationQuarter,
         TempoTimeline TempoTimeline,
-        int PulsesPerQuarter)
+        int PulsesPerQuarter,
+        CompiledEventKind EventKind = CompiledEventKind.Note,
+        string? LogicalSound = null,
+        CompiledEventExpression? Expression = null)
     {
         if (MidiNote is < 0 or > 127)
         {
@@ -177,7 +195,10 @@ public sealed class ProjectCompiler(ProjectValidator Validator)
             Math.Max(1, EndTick - StartTick),
             StartSample,
             Math.Max(1, EndSample - StartSample),
-            Articulation));
+            Articulation,
+            EventKind,
+            LogicalSound,
+            Expression));
     }
 
     private static IReadOnlyList<CompiledAudioClip> CompileAudioClips(Track Track, MusicalPositionCalculator PositionCalculator, TempoTimeline TempoTimeline) =>

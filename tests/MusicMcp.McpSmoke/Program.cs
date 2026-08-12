@@ -23,7 +23,7 @@ public static class Program
         await using var Client = await McpClient.CreateAsync(Transport);
         var Tools = await Client.ListToolsAsync();
         string[] ExpectedTools = [
-            "AudioAnalyze", "AudioAssetInspect", "CacheInspect", "CachePrune", "CatalogSearch", "ChordWrite", "InstrumentCatalog", "InterchangeCapabilities", "InterchangeExport", "InterchangeImport", "InterchangeImportInspect", "MidiExport", "MidiImport", "MidiInspect", "MusicTransform", "MusicWrite",
+            "AudioAnalyze", "AudioAssetInspect", "BeatWrite", "CacheInspect", "CachePrune", "CatalogSearch", "ChordWrite", "InstrumentCatalog", "InterchangeCapabilities", "InterchangeExport", "InterchangeImport", "InterchangeImportInspect", "MidiExport", "MidiImport", "MidiInspect", "MusicTransform", "MusicWrite",
             "PluginHostCapabilities", "PluginInspect", "ProjectApply", "ProjectCreate", "ProjectInspect", "ProjectValidate", "RenderCancel", "RenderGet", "RenderStart", "SamplerMapGenerate", "SfzImport", "SfzInspect",
         ];
         var ActualTools = Tools.Select(Item => Item.Name).OrderBy(Item => Item, StringComparer.Ordinal).ToArray();
@@ -160,6 +160,41 @@ public static class Program
             EnsureSuccess(Applied.IsError, Applied.StructuredContent, "ProjectApply");
             Revision = GetString(Applied.StructuredContent!.Value, "NewRevision");
 
+            var Beat = await Client.CallToolAsync("BeatWrite", new Dictionary<string, object?>
+            {
+                ["Request"] = new Dictionary<string, object?>
+                {
+                    ["ProjectPath"] = ProjectPath,
+                    ["ExpectedRevision"] = Revision,
+                    ["PatternId"] = "Pattern.Main",
+                    ["Mode"] = "ReplaceAllDrums",
+                    ["StepQ"] = "1/4",
+                    ["SwingPercent"] = 58,
+                    ["Seed"] = 41,
+                    ["Lanes"] = new object[]
+                    {
+                        new Dictionary<string, object?> { ["Sound"] = "Kick", ["Sequence"] = "x---x---x---x---" },
+                        new Dictionary<string, object?> { ["Sound"] = "Snare", ["Sequence"] = "----X-------X---" },
+                        new Dictionary<string, object?>
+                        {
+                            ["Sound"] = "ClosedHat",
+                            ["Sequence"] = "xxxxxxxxxxxxxxxx",
+                            ["VelocityCycle"] = new[] { 84, 61, 76, 58 },
+                            ["Overrides"] = new object[]
+                            {
+                                new Dictionary<string, object?> { ["Step"] = 14, ["RatchetCount"] = 3, ["Probability"] = 0.85, ["Pan"] = 0.12 },
+                            },
+                        },
+                    },
+                },
+            });
+            EnsureSuccess(Beat.IsError, Beat.StructuredContent, "BeatWrite");
+            if (GetProperty(Beat.StructuredContent!.Value, "GeneratedHitCount").GetInt32() < 20)
+            {
+                throw new InvalidOperationException("BeatWrite did not materialize the expected multi-lane beat.");
+            }
+            Revision = GetString(GetProperty(Beat.StructuredContent!.Value, "Mutation"), "NewRevision");
+
             var Chords = await Client.CallToolAsync("ChordWrite", new Dictionary<string, object?>
             {
                 ["Request"] = new Dictionary<string, object?>
@@ -286,7 +321,7 @@ public static class Program
             }
         }
 
-        Console.WriteLine($"[MusicMcp:McpSmoke] PASS discovered {ActualTools.Length} tools, 2 resources, and exercised chord, transform, MIDI, sampler/SFZ, interchange, and security workflows over stdio.");
+        Console.WriteLine($"[MusicMcp:McpSmoke] PASS discovered {ActualTools.Length} tools, 2 resources, and exercised beat, chord, transform, MIDI, sampler/SFZ, interchange, and security workflows over stdio.");
         return 0;
     }
 

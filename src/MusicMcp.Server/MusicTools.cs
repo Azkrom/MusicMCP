@@ -57,6 +57,11 @@ public sealed class MusicTools(
     [Description("Writes many explicit notes and drum hits to one pattern in a single atomic call. Mode is Append or ReplaceAll.")]
     public ProjectMutationResult MusicWrite([Description("Bulk pattern write request.")] MusicWriteRequest Request) => Invoke(() => Projects.WriteMusic(Request));
 
+    [McpServerTool(Name = "BeatWrite", UseStructuredContent = true)]
+    [Description("Materializes compact drum lanes into explicit deterministic hits in one revision-checked mutation. Supports x/X/g/- sequences, swing, exact groove offsets, seeded probability, ratchets, flams, per-hit expression, range replacement, and dry-run.")]
+    public BeatWriteResult BeatWrite([Description("High-level beat materialization request. Mode is Append, ReplaceAllDrums, ReplaceRange, or MergeById. StepQ uses quarter-note units, so 1/4 is a sixteenth note.")] BeatWriteRequest Request) =>
+        Invoke(() => Projects.WriteBeat(Request));
+
     [McpServerTool(Name = "ChordWrite", UseStructuredContent = true)]
     [Description("Materializes a chord progression into explicit, deterministic pattern notes using bounded voicing and voice-leading options. Mode is Append, ReplaceAll, or ReplaceRange.")]
     public ProjectMutationResult ChordWrite([Description("Bulk chord materialization request.")] ChordWriteRequest Request) => Invoke(() => Projects.WriteChords(Request));

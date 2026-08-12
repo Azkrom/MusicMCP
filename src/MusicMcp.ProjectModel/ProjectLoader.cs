@@ -48,7 +48,7 @@ public sealed class ProjectLoader
 
     private static ProjectDocument NormalizeForCompositionHash(ProjectDocument Project)
     {
-        if (Project.SchemaVersion != "0.3.0")
+        if (Project.SchemaVersion is not ("0.3.0" or "0.4.0"))
         {
             return Project;
         }

@@ -19,6 +19,7 @@ public sealed class ProjectAgentService(
     MidiImporter MidiImporter,
     ChordVoicer ChordVoicer,
     PatternTransformer PatternTransformer,
+    BeatMaterializer BeatMaterializer,
     SamplerAuthoringService SamplerAuthoring,
     InterchangeExporter InterchangeExporter,
     InterchangeImporter? Importer = null)
@@ -40,8 +41,8 @@ public sealed class ProjectAgentService(
 
         var Project = new ProjectDocument
         {
-            Schema = "https://musicmcp.local/schema/project-0.3.json",
-            SchemaVersion = "0.3.0",
+            Schema = "https://musicmcp.local/schema/project-0.4.json",
+            SchemaVersion = "0.4.0",
             ProjectId = Request.ProjectId ?? $"Project.{Guid.NewGuid():N}",
             Metadata = new ProjectMetadata { Title = Request.Title, CreatedAtUtc = DateTimeOffset.UtcNow.ToString("O") },
             TempoMap = [new TempoChange { At = new MusicalPosition(), Bpm = Request.Bpm }],
@@ -142,6 +143,104 @@ public sealed class ProjectAgentService(
                 $"{Request.Mode} wrote {Request.Notes?.Count ?? 0} notes and {Request.DrumHits?.Count ?? 0} drum hits to {Request.PatternId}."
             ]);
         });
+    }
+
+    public BeatWriteResult WriteBeat(BeatWriteRequest Request)
+    {
+        BeatMaterialization? Materialized = null;
+        var ReplacedHitCount = 0;
+        var Mutation = Mutate(Request.ProjectPath, Request.ExpectedRevision, Request.DryRun, Project =>
+        {
+            var Patterns = Project.Patterns.ToList();
+            var Index = Patterns.FindIndex(Item => Item.Id == Request.PatternId);
+            if (Index < 0)
+            {
+                throw new ArgumentException($"Pattern '{Request.PatternId}' does not exist.", nameof(Request));
+            }
+
+            var Pattern = Patterns[Index];
+            Materialized = BeatMaterializer.Materialize(new BeatMaterializeOptions(
+                Project.ProjectId,
+                Pattern.Id,
+                Pattern.LengthQ,
+                Project.TimeBase.PulsesPerQuarter,
+                Request.StepQ,
+                Request.Lanes,
+                Request.SwingPercent,
+                Request.StartQ,
+                Request.EndQ,
+                Request.Seed,
+                Request.IdPrefix,
+                Request.Groove));
+
+            var GeneratedIds = Materialized.Hits.Select(Item => Item.Id).ToHashSet(StringComparer.Ordinal);
+            if (Pattern.NoteEvents.Any(Item => GeneratedIds.Contains(Item.Id)))
+            {
+                throw new InvalidOperationException("BeatWrite generated an ID already used by a pitched note. Change IdPrefix.");
+            }
+
+            IReadOnlyList<DrumHit> Preserved;
+            switch (Request.Mode)
+            {
+                case "Append":
+                    if (Pattern.DrumHits.Any(Item => GeneratedIds.Contains(Item.Id)))
+                    {
+                        throw new InvalidOperationException("BeatWrite Append generated an existing drum-hit ID. Change IdPrefix or use MergeById.");
+                    }
+
+                    Preserved = Pattern.DrumHits;
+                    break;
+                case "ReplaceAllDrums":
+                    ReplacedHitCount = Pattern.DrumHits.Count;
+                    Preserved = [];
+                    break;
+                case "ReplaceRange":
+                    var Start = Rational.Parse(Materialized.Timing.StartQ);
+                    var End = Rational.Parse(Materialized.Timing.EndQ);
+                    Preserved = Pattern.DrumHits.Where(Item =>
+                    {
+                        var Offset = Rational.Parse(Item.OffsetQ);
+                        return Offset < Start || Offset >= End;
+                    }).ToArray();
+                    ReplacedHitCount = Pattern.DrumHits.Count - Preserved.Count;
+                    if (Preserved.Any(Item => GeneratedIds.Contains(Item.Id)))
+                    {
+                        throw new InvalidOperationException("BeatWrite ReplaceRange generated an ID used outside the selected range. Change IdPrefix.");
+                    }
+
+                    break;
+                case "MergeById":
+                    Preserved = Pattern.DrumHits.Where(Item => !GeneratedIds.Contains(Item.Id)).ToArray();
+                    ReplacedHitCount = Pattern.DrumHits.Count - Preserved.Count;
+                    break;
+                default:
+                    throw new ArgumentException("Mode must be Append, ReplaceAllDrums, ReplaceRange, or MergeById.", nameof(Request));
+            }
+
+            var Hits = Preserved.Concat(Materialized.Hits)
+                .OrderBy(Item => Rational.Parse(Item.OffsetQ))
+                .ThenBy(Item => Item.Sound, StringComparer.Ordinal)
+                .ThenBy(Item => Item.Id, StringComparer.Ordinal)
+                .ToArray();
+            Patterns[Index] = Pattern with { DrumHits = Hits };
+            return (Project with
+            {
+                Schema = "https://musicmcp.local/schema/project-0.4.json",
+                SchemaVersion = "0.4.0",
+                Patterns = Patterns,
+            }, (IReadOnlyList<string>)[
+                $"{Request.Mode} materialized {Materialized.Hits.Count} explicit drum hits in {Request.PatternId}; {Materialized.OmittedByProbability.Count} candidate hits were deterministically omitted."
+            ]);
+        });
+
+        var Result = Materialized ?? throw new InvalidOperationException("BeatWrite did not materialize a result.");
+        return new BeatWriteResult(
+            Mutation,
+            Result.Hits.Count,
+            Result.OmittedByProbability.Count,
+            Result.OmittedByProbability,
+            ReplacedHitCount,
+            Result.Timing);
     }
 
     public ProjectMutationResult WriteChords(ChordWriteRequest Request)
@@ -547,8 +646,8 @@ public sealed class ProjectAgentService(
         Profiles[ProfileIndex] = Profile with { Bindings = Bindings };
         return Project with
         {
-            Schema = "https://musicmcp.local/schema/project-0.3.json",
-            SchemaVersion = "0.3.0",
+            Schema = "https://musicmcp.local/schema/project-0.4.json",
+            SchemaVersion = "0.4.0",
             RenderProfiles = Profiles,
         };
     }

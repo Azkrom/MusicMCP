@@ -152,12 +152,22 @@ MusicMCP never bundles third-party instrument content.
 
 Paths outside the configured project root, `..` traversal, and symbolic-link/junction escapes are rejected.
 
+## Making beats
+
+`BeatWrite` creates many explicit drum hits from compact lanes in one atomic call. The step size uses quarter-note units, so `1/4` means a sixteenth note. Sequence tokens are `x` for a normal hit, `X` for an accent, `g` for a ghost hit, and `-` for a rest.
+
+Ask Codex for something like:
+
+> Inspect my project revision, then use BeatWrite to replace the drums in `Pattern.Chorus`. Use sixteenth-note steps, a four-on-the-floor Kick lane, Snare accents on beats two and four, alternating ClosedHat velocities, 58% swing, and a three-hit ratchet near the end. Validate the project and render a preview.
+
+Swing, seeded probability, flams, ratchets, and groove offsets are materialized into ordinary `DrumHits` when the call commits. Rerendering never rerolls the pattern. Schema 0.4 also supports per-hit gain, pan, tuning, sample-start offset, and decay; the `LayeredSampler` backend renders those controls.
+
 ## Main MCP capabilities
 
-The server exposes 28 high-level tools, grouped roughly as follows:
+The server exposes 29 high-level tools, grouped roughly as follows:
 
 - Project: create, inspect, validate, and apply atomic batch edits.
-- Composition: bulk notes/drums, chord materialization, and deterministic transforms.
+- Composition: compact deterministic beat materialization, bulk notes/drums, chord materialization, and deterministic transforms.
 - Instruments/assets: catalogs, audio inspection, sampler-map generation, and bounded SFZ import.
 - Interchange: MIDI, MusicXML, and DAWproject inspection/import/export.
 - Rendering: persistent start/get/cancel jobs, immutable outputs, stems, and cache management.
@@ -250,6 +260,7 @@ Running MusicMCP server processes are expected while Codex is connected; compile
 - [Bounded interchange import](docs/Phase12InterchangeImport.md)
 - [Wavetable synth](docs/Phase13WavetableSynth.md)
 - [Isolated plugin worker](docs/Phase14PluginWorker.md)
+- [Beat production design](docs/Phase15BeatProductionDesign.md)
 
 ## Current limitations
 

@@ -41,7 +41,31 @@ public sealed record CompiledNote(
     long DurationTicks,
     long StartSample,
     long DurationSamples,
-    string Articulation);
+    string Articulation,
+    CompiledEventKind EventKind = CompiledEventKind.Note,
+    string? LogicalSound = null,
+    CompiledEventExpression? Expression = null)
+{
+    public CompiledEventExpression Performance => Expression ?? CompiledEventExpression.Default;
+}
+
+public enum CompiledEventKind
+{
+    Note,
+    Drum,
+}
+
+public sealed record CompiledEventExpression(
+    double GainDb = 0,
+    double Pan = 0,
+    double TuneCents = 0,
+    long SampleStartOffsetSamples = 0,
+    double? DecayMs = null)
+{
+    public static CompiledEventExpression Default { get; } = new();
+
+    public bool IsDefault => GainDb == 0 && Pan == 0 && TuneCents == 0 && SampleStartOffsetSamples == 0 && DecayMs is null;
+}
 
 public sealed record CompiledAudioClip(
     string Id,
