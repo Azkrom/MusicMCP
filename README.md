@@ -272,4 +272,6 @@ Running MusicMCP server processes are expected while Codex is connected; compile
 
 ## License
 
-No open-source license has been selected yet. Public availability alone does not grant permission to copy, modify, or redistribute the code beyond rights provided by applicable law.
+MusicMCP is released under the [MIT License](LICENSE). You may use, modify, publish, and redistribute the software, including commercially, provided copies or substantial portions retain the copyright and license notice.
+
+The MIT License applies to MusicMCP's code and documentation. SoundFonts, samples, imported assets, optional external tools, and music made with them may have separate terms; review and preserve those licenses and attribution requirements independently.
