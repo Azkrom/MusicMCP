@@ -1,0 +1,86 @@
+{
+  "$Schema": "https://musicmcp.local/schema/project-0.3.json",
+  "SchemaVersion": "0.3.0",
+  "ProjectId": "Phase8.LayeredSampler",
+  "Metadata": { "Title": "Layered Sampler Demonstration", "Artist": "MusicMCP" },
+  "TimeBase": { "PulsesPerQuarter": 960 },
+  "TempoMap": [{ "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Bpm": 112, "Curve": "Step" }],
+  "MeterMap": [{ "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Numerator": 4, "Denominator": 4 }],
+  "Palette": [
+    { "Id": "Palette.Keys", "Family": "SampledKeyboard", "Role": "Harmony" },
+    { "Id": "Palette.Hats", "Family": "SampledDrums", "Role": "Rhythm" }
+  ],
+  "Patterns": [
+    {
+      "Id": "Pattern.Keys",
+      "LengthQ": "4",
+      "NoteEvents": [
+        { "Id": "Keys.1", "Pitch": "C4", "OffsetQ": "0", "DurationQ": "3/4", "Velocity": 55 },
+        { "Id": "Keys.2", "Pitch": "E4", "OffsetQ": "1", "DurationQ": "3/4", "Velocity": 68 },
+        { "Id": "Keys.3", "Pitch": "G4", "OffsetQ": "2", "DurationQ": "3/4", "Velocity": 105 },
+        { "Id": "Keys.4", "Pitch": "C5", "OffsetQ": "3", "DurationQ": "1/4", "Velocity": 82, "Articulation": "Staccato" }
+      ]
+    },
+    {
+      "Id": "Pattern.Hats",
+      "LengthQ": "4",
+      "DrumHits": [
+        { "Id": "Hat.Open.1", "Sound": "OpenHat", "OffsetQ": "0", "Velocity": 88 },
+        { "Id": "Hat.Closed.1", "Sound": "ClosedHat", "OffsetQ": "1/2", "Velocity": 92 },
+        { "Id": "Hat.Closed.2", "Sound": "ClosedHat", "OffsetQ": "1", "Velocity": 76 },
+        { "Id": "Hat.Closed.3", "Sound": "ClosedHat", "OffsetQ": "3/2", "Velocity": 84 },
+        { "Id": "Hat.Open.2", "Sound": "OpenHat", "OffsetQ": "2", "Velocity": 90 },
+        { "Id": "Hat.Closed.4", "Sound": "ClosedHat", "OffsetQ": "5/2", "Velocity": 94 },
+        { "Id": "Hat.Closed.5", "Sound": "ClosedHat", "OffsetQ": "3", "Velocity": 78 },
+        { "Id": "Hat.Closed.6", "Sound": "ClosedHat", "OffsetQ": "7/2", "Velocity": 86 }
+      ]
+    }
+  ],
+  "Tracks": [
+    {
+      "Id": "Track.Keys", "Name": "Layered Keys", "Kind": "Instrument", "InstrumentRef": "Palette.Keys",
+      "Clips": [{ "Id": "Clip.Keys", "PatternRef": "Pattern.Keys", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 4 }],
+      "Mixer": { "VolumeDb": -7, "Pan": -0.08, "OutputBusRef": "Bus.Master" }
+    },
+    {
+      "Id": "Track.Hats", "Name": "Choked Hats", "Kind": "Drums", "InstrumentRef": "Palette.Hats",
+      "Clips": [{ "Id": "Clip.Hats", "PatternRef": "Pattern.Hats", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 4 }],
+      "Mixer": { "VolumeDb": -10, "Pan": 0.12, "OutputBusRef": "Bus.Master" }
+    }
+  ],
+  "Buses": [{ "Id": "Bus.Master", "Name": "Master", "Mixer": { "Inserts": [{ "Id": "Fx.Limiter", "Type": "Builtin.PeakLimiter", "Parameters": { "CeilingDb": -1 } }], "OutputBusRef": "Bus.Master" } }],
+  "Arrangement": { "Sections": [{ "Id": "Section.Demo", "Name": "Demo", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "LengthBars": 4 }] },
+  "RenderProfiles": [
+    {
+      "Id": "Profile.Preview", "SampleRate": 48000, "BlockSize": 512, "BitDepth": 24, "Seed": 88421, "MaximumTailSeconds": 1,
+      "Bindings": [
+        {
+          "PaletteRef": "Palette.Keys", "Backend": "LayeredSampler",
+          "Parameters": { "AttackMs": 4, "DecayMs": 40, "Sustain": 0.9, "ReleaseMs": 140, "VoiceLimit": 32 },
+          "Sampler": { "Zones": [
+            { "Id": "Zone.Keys.SoftA", "AssetRef": "Asset.Keys.SoftA", "RootPitch": "C4", "LowPitch": "C3", "HighPitch": "C6", "MaximumVelocity": 79, "RoundRobinGroup": "Keys.Soft", "RoundRobinIndex": 0, "LoopStartSample": 0, "LoopEndSample": 24000 },
+            { "Id": "Zone.Keys.SoftB", "AssetRef": "Asset.Keys.SoftB", "RootPitch": "C4", "LowPitch": "C3", "HighPitch": "C6", "MaximumVelocity": 79, "RoundRobinGroup": "Keys.Soft", "RoundRobinIndex": 1, "LoopStartSample": 0, "LoopEndSample": 24000 },
+            { "Id": "Zone.Keys.Hard", "AssetRef": "Asset.Keys.Hard", "RootPitch": "C4", "LowPitch": "C3", "HighPitch": "C6", "MinimumVelocity": 80, "LoopStartSample": 0, "LoopEndSample": 24000 },
+            { "Id": "Zone.Keys.Staccato", "AssetRef": "Asset.Keys.Staccato", "RootPitch": "C4", "LowPitch": "C3", "HighPitch": "C6", "Articulation": "Staccato", "OneShot": true }
+          ] }
+        },
+        {
+          "PaletteRef": "Palette.Hats", "Backend": "LayeredSampler", "DrumMap": { "OpenHat": 46, "ClosedHat": 42 },
+          "Parameters": { "ChokeReleaseMs": 6, "VoiceLimit": 8 },
+          "Sampler": { "Zones": [
+            { "Id": "Zone.Hat.Open", "AssetRef": "Asset.Hat.Open", "RootPitch": "A#2", "LowPitch": "A#2", "HighPitch": "A#2", "ChokeGroup": "Hats", "OneShot": true },
+            { "Id": "Zone.Hat.Closed", "AssetRef": "Asset.Hat.Closed", "RootPitch": "F#2", "LowPitch": "F#2", "HighPitch": "F#2", "ChokeGroup": "Hats", "OneShot": true }
+          ] }
+        }
+      ]
+    }
+  ],
+  "Assets": [
+    { "Id": "Asset.Keys.SoftA", "Kind": "Audio", "Path": "Assets/Audio/Keys.SoftA.wav", "License": "Generated" },
+    { "Id": "Asset.Keys.SoftB", "Kind": "Audio", "Path": "Assets/Audio/Keys.SoftB.wav", "License": "Generated" },
+    { "Id": "Asset.Keys.Hard", "Kind": "Audio", "Path": "Assets/Audio/Keys.Hard.wav", "License": "Generated" },
+    { "Id": "Asset.Keys.Staccato", "Kind": "Audio", "Path": "Assets/Audio/Keys.Staccato.wav", "License": "Generated" },
+    { "Id": "Asset.Hat.Open", "Kind": "Audio", "Path": "Assets/Audio/Hat.Open.wav", "License": "Generated" },
+    { "Id": "Asset.Hat.Closed", "Kind": "Audio", "Path": "Assets/Audio/Hat.Closed.wav", "License": "Generated" }
+  ]
+}

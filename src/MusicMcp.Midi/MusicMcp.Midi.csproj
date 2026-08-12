@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
+    <PackageReference Include="Melanchall.DryWetMidi" />
+  </ItemGroup>
+</Project>

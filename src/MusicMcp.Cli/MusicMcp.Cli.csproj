@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Interchange/MusicMcp.Interchange.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Renderers.Builtin/MusicMcp.Renderers.Builtin.csproj" />
+    <ProjectReference Include="../MusicMcp.Renderers.LayeredSampler/MusicMcp.Renderers.LayeredSampler.csproj" />
+    <ProjectReference Include="../MusicMcp.Application/MusicMcp.Application.csproj" />
+  </ItemGroup>
+</Project>

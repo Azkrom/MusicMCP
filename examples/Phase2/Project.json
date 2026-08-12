@@ -1,0 +1,257 @@
+{
+  "$Schema": "https://musicmcp.local/schema/project-0.1.json",
+  "SchemaVersion": "0.1.0",
+  "ProjectId": "Phase2.LocalMvp",
+  "Metadata": {
+    "Title": "Phase Two Local MVP",
+    "Artist": "MusicMCP"
+  },
+  "TimeBase": { "PulsesPerQuarter": 960 },
+  "TempoMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Bpm": 104, "Curve": "Step" },
+    { "At": { "Bar": 9, "Beat": 1, "Tick": 0 }, "Bpm": 112, "Curve": "Step" }
+  ],
+  "MeterMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Numerator": 4, "Denominator": 4 }
+  ],
+  "Palette": [
+    { "Id": "Palette.Keys", "Family": "Keyboard", "Role": "Harmony" },
+    { "Id": "Palette.Bass", "Family": "Bass", "Role": "Bass" },
+    { "Id": "Palette.Drums", "Family": "Drums", "Role": "Rhythm" }
+  ],
+  "Patterns": [
+    {
+      "Id": "Pattern.Keys",
+      "LengthQ": "16",
+      "NoteEvents": [
+        { "Id": "K1", "Pitch": "D3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 75 },
+        { "Id": "K2", "Pitch": "F3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 67 },
+        { "Id": "K3", "Pitch": "C3", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 72 },
+        { "Id": "K4", "Pitch": "E3", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 64 },
+        { "Id": "K5", "Pitch": "Bb2", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 74 },
+        { "Id": "K6", "Pitch": "D3", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 66 },
+        { "Id": "K7", "Pitch": "A2", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 71 },
+        { "Id": "K8", "Pitch": "C3", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 63 }
+      ]
+    },
+    {
+      "Id": "Pattern.Bass",
+      "LengthQ": "8",
+      "NoteEvents": [
+        { "Id": "B1", "Pitch": "D2", "OffsetQ": "0", "DurationQ": "3/2", "Velocity": 86 },
+        { "Id": "B2", "Pitch": "A2", "OffsetQ": "2", "DurationQ": "1", "Velocity": 72 },
+        { "Id": "B3", "Pitch": "C2", "OffsetQ": "4", "DurationQ": "3/2", "Velocity": 83 },
+        { "Id": "B4", "Pitch": "Bb1", "OffsetQ": "6", "DurationQ": "1", "Velocity": 76 }
+      ]
+    },
+    {
+      "Id": "Pattern.Drums",
+      "LengthQ": "4",
+      "DrumHits": [
+        { "Id": "D1", "Sound": "Kick", "OffsetQ": "0", "Velocity": 108 },
+        { "Id": "D2", "Sound": "ClosedHat", "OffsetQ": "0", "Velocity": 67 },
+        { "Id": "D3", "Sound": "ClosedHat", "OffsetQ": "1/2", "Velocity": 55 },
+        { "Id": "D4", "Sound": "Snare", "OffsetQ": "1", "Velocity": 101 },
+        { "Id": "D5", "Sound": "ClosedHat", "OffsetQ": "1", "Velocity": 65 },
+        { "Id": "D6", "Sound": "ClosedHat", "OffsetQ": "3/2", "Velocity": 53 },
+        { "Id": "D7", "Sound": "Kick", "OffsetQ": "2", "Velocity": 96 },
+        { "Id": "D8", "Sound": "ClosedHat", "OffsetQ": "2", "Velocity": 69 },
+        { "Id": "D9", "Sound": "ClosedHat", "OffsetQ": "5/2", "Velocity": 54 },
+        { "Id": "D10", "Sound": "Snare", "OffsetQ": "3", "Velocity": 103 },
+        { "Id": "D11", "Sound": "ClosedHat", "OffsetQ": "3", "Velocity": 64 },
+        { "Id": "D12", "Sound": "ClosedHat", "OffsetQ": "7/2", "Velocity": 52 }
+      ]
+    }
+  ],
+  "Tracks": [
+    {
+      "Id": "Track.Keys",
+      "Name": "Warm Keys",
+      "Kind": "Instrument",
+      "InstrumentRef": "Palette.Keys",
+      "Clips": [
+        { "Id": "Clip.Keys", "PatternRef": "Pattern.Keys", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 4 }
+      ],
+      "Mixer": {
+        "VolumeDb": -7,
+        "Pan": -0.18,
+        "Inserts": [
+          { "Id": "Fx.Keys.Eq", "Type": "Builtin.Eq3", "Parameters": { "LowDb": -1.5, "MidDb": 0.8, "HighDb": -1.0 } }
+        ],
+        "Sends": [
+          { "BusRef": "Bus.Room", "LevelDb": -15, "Position": "PostFader" },
+          { "BusRef": "Bus.Delay", "LevelDb": -20, "Position": "PostFader" }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    },
+    {
+      "Id": "Track.Bass",
+      "Name": "Acoustic Bass",
+      "Kind": "Instrument",
+      "InstrumentRef": "Palette.Bass",
+      "Clips": [
+        { "Id": "Clip.Bass", "PatternRef": "Pattern.Bass", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 8 }
+      ],
+      "Mixer": {
+        "VolumeDb": -8,
+        "Pan": 0.08,
+        "Inserts": [
+          { "Id": "Fx.Bass.Comp", "Type": "Builtin.Compressor", "Parameters": { "ThresholdDb": -20, "Ratio": 3, "AttackMs": 18, "ReleaseMs": 140, "MakeupDb": 1 } }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    },
+    {
+      "Id": "Track.Drums",
+      "Name": "Dry Kit",
+      "Kind": "Drums",
+      "InstrumentRef": "Palette.Drums",
+      "Clips": [
+        { "Id": "Clip.Drums", "PatternRef": "Pattern.Drums", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 16 }
+      ],
+      "Mixer": {
+        "VolumeDb": -6,
+        "Pan": 0,
+        "Inserts": [
+          { "Id": "Fx.Drums.HighPass", "Type": "Builtin.HighPass", "Parameters": { "FrequencyHz": 28, "Q": 0.707 } }
+        ],
+        "Sends": [
+          { "BusRef": "Bus.Room", "LevelDb": -18, "Position": "PostFader" }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    },
+    {
+      "Id": "Track.Transition",
+      "Name": "Section Transitions",
+      "Kind": "Audio",
+      "AudioClips": [
+        { "Id": "Audio.Transition.1", "AssetRef": "Asset.Transition", "At": { "Bar": 5, "Beat": 1, "Tick": 0 }, "DurationSamples": 14400, "GainDb": -4, "FadeOutSamples": 2400 },
+        { "Id": "Audio.Transition.2", "AssetRef": "Asset.Transition", "At": { "Bar": 9, "Beat": 1, "Tick": 0 }, "DurationSamples": 14400, "GainDb": -3, "FadeOutSamples": 2400 },
+        { "Id": "Audio.Transition.3", "AssetRef": "Asset.Transition", "At": { "Bar": 13, "Beat": 1, "Tick": 0 }, "DurationSamples": 14400, "GainDb": -4, "FadeOutSamples": 2400 }
+      ],
+      "Mixer": {
+        "VolumeDb": -5,
+        "Pan": 0,
+        "Sends": [
+          { "BusRef": "Bus.Room", "LevelDb": -12, "Position": "PostFader" }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    }
+  ],
+  "Buses": [
+    {
+      "Id": "Bus.Room",
+      "Name": "Room",
+      "Mixer": {
+        "VolumeDb": -8,
+        "Pan": 0,
+        "Inserts": [
+          { "Id": "Fx.Room", "Type": "Builtin.RoomReverb", "Parameters": { "Size": 0.34, "Damping": 0.58, "Wet": 0.8 } }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    },
+    {
+      "Id": "Bus.Delay",
+      "Name": "Delay",
+      "Mixer": {
+        "VolumeDb": -10,
+        "Pan": 0.2,
+        "Inserts": [
+          { "Id": "Fx.Delay", "Type": "Builtin.Delay", "Parameters": { "TimeMs": 280, "Feedback": 0.28, "Wet": 0.7 } }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    },
+    {
+      "Id": "Bus.Master",
+      "Name": "Master",
+      "Mixer": {
+        "VolumeDb": -1,
+        "Pan": 0,
+        "Inserts": [
+          { "Id": "Fx.Master.Eq", "Type": "Builtin.Eq3", "Parameters": { "LowDb": -0.5, "MidDb": 0, "HighDb": 0.5 } },
+          { "Id": "Fx.Master.Comp", "Type": "Builtin.Compressor", "Parameters": { "ThresholdDb": -12, "Ratio": 1.5, "AttackMs": 30, "ReleaseMs": 180 } },
+          { "Id": "Fx.Master.Limiter", "Type": "Builtin.PeakLimiter", "Parameters": { "CeilingDb": -1, "ReleaseMs": 80 } }
+        ],
+        "OutputBusRef": "Bus.Master"
+      }
+    }
+  ],
+  "Automation": [
+    {
+      "Id": "Auto.Keys.Volume",
+      "Target": "Track.Keys/Mixer/VolumeDb",
+      "Interpolation": "Linear",
+      "Points": [
+        { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Value": -13 },
+        { "At": { "Bar": 2, "Beat": 1, "Tick": 0 }, "Value": -7 },
+        { "At": { "Bar": 9, "Beat": 1, "Tick": 0 }, "Value": -6 },
+        { "At": { "Bar": 16, "Beat": 1, "Tick": 0 }, "Value": -8 }
+      ]
+    },
+    {
+      "Id": "Auto.Drums.Pan",
+      "Target": "Track.Drums/Mixer/Pan",
+      "Interpolation": "Linear",
+      "Points": [
+        { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Value": -0.08 },
+        { "At": { "Bar": 9, "Beat": 1, "Tick": 0 }, "Value": 0.08 },
+        { "At": { "Bar": 16, "Beat": 1, "Tick": 0 }, "Value": 0 }
+      ]
+    }
+  ],
+  "Arrangement": {
+    "Sections": [
+      { "Id": "Section.Intro", "Name": "Intro", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "LengthBars": 4 },
+      { "Id": "Section.Verse", "Name": "Verse", "At": { "Bar": 5, "Beat": 1, "Tick": 0 }, "LengthBars": 4 },
+      { "Id": "Section.Chorus", "Name": "Chorus", "At": { "Bar": 9, "Beat": 1, "Tick": 0 }, "LengthBars": 4 },
+      { "Id": "Section.Outro", "Name": "Outro", "At": { "Bar": 13, "Beat": 1, "Tick": 0 }, "LengthBars": 4 }
+    ],
+    "Markers": [
+      { "Id": "Marker.TempoLift", "Name": "Tempo lift", "At": { "Bar": 9, "Beat": 1, "Tick": 0 } }
+    ]
+  },
+  "RenderProfiles": [
+    {
+      "Id": "Profile.Preview",
+      "SampleRate": 48000,
+      "BlockSize": 512,
+      "BitDepth": 24,
+      "Seed": 73129,
+      "MaximumTailSeconds": 2,
+      "Bindings": [
+        { "PaletteRef": "Palette.Keys", "Backend": "FluidSynth", "AssetRef": "Asset.PreviewSoundFont", "Bank": 0, "Program": 4 },
+        { "PaletteRef": "Palette.Bass", "Backend": "FluidSynth", "AssetRef": "Asset.PreviewSoundFont", "Bank": 0, "Program": 32 },
+        {
+          "PaletteRef": "Palette.Drums",
+          "Backend": "FluidSynth",
+          "AssetRef": "Asset.PreviewSoundFont",
+          "Bank": 128,
+          "Program": 0,
+          "DrumMap": { "Kick": 36, "Snare": 38, "ClosedHat": 42 }
+        }
+      ]
+    }
+  ],
+  "Assets": [
+    {
+      "Id": "Asset.PreviewSoundFont",
+      "Kind": "SoundFont",
+      "Path": "Assets/SoundFonts/Preview.sf2",
+      "License": "UserSupplied"
+    },
+    {
+      "Id": "Asset.Transition",
+      "Kind": "Audio",
+      "Path": "Assets/Audio/Transition.wav",
+      "License": "CC0-1.0",
+      "Source": "Generated deterministically by GenerateAssets.ps1",
+      "SampleRate": 48000,
+      "Channels": 2
+    }
+  ]
+}

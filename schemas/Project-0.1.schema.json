@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://musicmcp.local/schema/project-0.1.json",
+  "title": "MusicMCP Project 0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["SchemaVersion", "ProjectId", "TempoMap", "MeterMap", "Patterns", "Tracks", "RenderProfiles"],
+  "properties": {
+    "$Schema": { "type": "string" },
+    "SchemaVersion": { "const": "0.1.0" },
+    "ProjectId": { "$ref": "#/$defs/Id" },
+    "Metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Title": { "type": "string" },
+        "Artist": { "type": ["string", "null"] },
+        "CreatedAtUtc": { "type": ["string", "null"], "format": "date-time" },
+        "ModifiedAtUtc": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "TimeBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "PulsesPerQuarter": { "type": "integer", "minimum": 24, "maximum": 32767 } }
+    },
+    "TempoMap": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["At", "Bpm"],
+        "properties": {
+          "At": { "$ref": "#/$defs/Position" },
+          "Bpm": { "type": "number", "minimum": 20, "maximum": 400 },
+          "Curve": { "const": "Step" }
+        }
+      }
+    },
+    "MeterMap": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["At", "Numerator", "Denominator"],
+        "properties": {
+          "At": { "$ref": "#/$defs/Position" },
+          "Numerator": { "type": "integer", "minimum": 1, "maximum": 32 },
+          "Denominator": { "enum": [1, 2, 4, 8, 16, 32] }
+        }
+      }
+    },
+    "Palette": { "type": "array", "items": { "$ref": "#/$defs/PaletteEntry" } },
+    "Patterns": { "type": "array", "items": { "$ref": "#/$defs/Pattern" } },
+    "Tracks": { "type": "array", "items": { "$ref": "#/$defs/Track" } },
+    "Buses": { "type": "array", "items": { "$ref": "#/$defs/Bus" } },
+    "Automation": { "type": "array", "items": { "$ref": "#/$defs/AutomationLane" } },
+    "Arrangement": { "$ref": "#/$defs/Arrangement" },
+    "RenderProfiles": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/RenderProfile" } },
+    "Assets": { "type": "array", "items": { "$ref": "#/$defs/Asset" } }
+  },
+  "$defs": {
+    "Id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "Rational": { "type": "string", "pattern": "^-?[0-9]+(?:/[1-9][0-9]*)?$" },
+    "Position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Bar", "Beat", "Tick"],
+      "properties": {
+        "Bar": { "type": "integer", "minimum": 1 },
+        "Beat": { "type": "integer", "minimum": 1 },
+        "Tick": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PaletteEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Family": { "type": "string" },
+        "Role": { "type": "string" }
+      }
+    },
+    "Pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "LengthQ"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "LengthQ": { "$ref": "#/$defs/Rational" },
+        "NoteEvents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "Pitch", "OffsetQ", "DurationQ"],
+            "properties": {
+              "Id": { "$ref": "#/$defs/Id" },
+              "Pitch": { "type": "string" },
+              "OffsetQ": { "$ref": "#/$defs/Rational" },
+              "DurationQ": { "$ref": "#/$defs/Rational" },
+              "Velocity": { "type": "integer", "minimum": 1, "maximum": 127 }
+            }
+          }
+        },
+        "DrumHits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "Sound", "OffsetQ"],
+            "properties": {
+              "Id": { "$ref": "#/$defs/Id" },
+              "Sound": { "type": "string", "minLength": 1 },
+              "OffsetQ": { "$ref": "#/$defs/Rational" },
+              "DurationQ": { "$ref": "#/$defs/Rational" },
+              "Velocity": { "type": "integer", "minimum": 1, "maximum": 127 }
+            }
+          }
+        }
+      }
+    },
+    "Track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Name"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Name": { "type": "string" },
+        "Kind": { "enum": ["Instrument", "Drums", "Audio"] },
+        "InstrumentRef": { "anyOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "Clips": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "PatternRef", "At"],
+            "properties": {
+              "Id": { "$ref": "#/$defs/Id" },
+              "PatternRef": { "$ref": "#/$defs/Id" },
+              "At": { "$ref": "#/$defs/Position" },
+              "Repetitions": { "type": "integer", "minimum": 1, "maximum": 10000 },
+              "Transpose": { "type": "integer", "minimum": -127, "maximum": 127 }
+            }
+          }
+        },
+        "AudioClips": { "type": "array", "items": { "$ref": "#/$defs/AudioClip" } },
+        "Mixer": { "$ref": "#/$defs/Mixer" }
+      }
+    },
+    "AudioClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "AssetRef", "At"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "AssetRef": { "$ref": "#/$defs/Id" },
+        "At": { "$ref": "#/$defs/Position" },
+        "SourceOffsetSamples": { "type": "integer", "minimum": 0 },
+        "DurationSamples": { "type": ["integer", "null"], "minimum": 1 },
+        "GainDb": { "type": "number", "minimum": -120, "maximum": 24 },
+        "FadeInSamples": { "type": "integer", "minimum": 0 },
+        "FadeOutSamples": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Type"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Type": {
+          "enum": ["Builtin.Gain", "Builtin.Eq3", "Builtin.LowPass", "Builtin.HighPass", "Builtin.Compressor", "Builtin.Delay", "Builtin.RoomReverb", "Builtin.PeakLimiter"]
+        },
+        "Parameters": { "type": "object", "additionalProperties": { "type": "number" } }
+      }
+    },
+    "Send": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["BusRef"],
+      "properties": {
+        "BusRef": { "$ref": "#/$defs/Id" },
+        "LevelDb": { "type": "number", "minimum": -120, "maximum": 24 },
+        "Position": { "enum": ["PreFader", "PostFader"] }
+      }
+    },
+    "Mixer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "VolumeDb": { "type": "number", "minimum": -120, "maximum": 24 },
+        "Pan": { "type": "number", "minimum": -1, "maximum": 1 },
+        "Inserts": { "type": "array", "items": { "$ref": "#/$defs/Effect" } },
+        "Sends": { "type": "array", "items": { "$ref": "#/$defs/Send" } },
+        "OutputBusRef": { "$ref": "#/$defs/Id" }
+      }
+    },
+    "Bus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Name"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Name": { "type": "string" },
+        "Mixer": { "$ref": "#/$defs/Mixer" }
+      }
+    },
+    "AutomationLane": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Target", "Points"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Target": { "type": "string", "minLength": 1 },
+        "Interpolation": { "enum": ["Step", "Linear"] },
+        "Points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["At", "Value"],
+            "properties": {
+              "At": { "$ref": "#/$defs/Position" },
+              "Value": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "Arrangement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "Sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "Name", "At", "LengthBars"],
+            "properties": {
+              "Id": { "$ref": "#/$defs/Id" },
+              "Name": { "type": "string" },
+              "At": { "$ref": "#/$defs/Position" },
+              "LengthBars": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "Markers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["Id", "Name", "At"],
+            "properties": {
+              "Id": { "$ref": "#/$defs/Id" },
+              "Name": { "type": "string" },
+              "At": { "$ref": "#/$defs/Position" }
+            }
+          }
+        }
+      }
+    },
+    "RenderProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Bindings"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "SampleRate": { "type": "integer", "minimum": 8000, "maximum": 384000 },
+        "BlockSize": { "type": "integer", "minimum": 16, "maximum": 65536 },
+        "BitDepth": { "enum": [16, 24, 32] },
+        "Seed": { "type": "integer" },
+        "MaximumTailSeconds": { "type": "number", "minimum": 0, "maximum": 30 },
+        "Bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["PaletteRef", "AssetRef"],
+            "properties": {
+              "PaletteRef": { "$ref": "#/$defs/Id" },
+              "Backend": { "const": "FluidSynth" },
+              "AssetRef": { "$ref": "#/$defs/Id" },
+              "Bank": { "type": "integer", "minimum": 0, "maximum": 16383 },
+              "Program": { "type": "integer", "minimum": 0, "maximum": 127 },
+              "DrumMap": {
+                "type": "object",
+                "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 127 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Id", "Kind", "Path"],
+      "properties": {
+        "Id": { "$ref": "#/$defs/Id" },
+        "Kind": { "enum": ["SoundFont", "Audio"] },
+        "Path": { "type": "string", "minLength": 1 },
+        "Sha256": { "type": ["string", "null"], "pattern": "^[a-fA-F0-9]{64}$" },
+        "License": { "type": ["string", "null"] },
+        "Source": { "type": ["string", "null"] },
+        "SampleRate": { "type": ["integer", "null"], "minimum": 1 },
+        "Channels": { "type": ["integer", "null"], "minimum": 1, "maximum": 2 }
+      }
+    }
+  }
+}

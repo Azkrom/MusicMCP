@@ -1,0 +1,24 @@
+<Solution>
+  <Project Path="src/MusicMcp.Domain/MusicMcp.Domain.csproj" />
+  <Project Path="src/MusicMcp.Composition/MusicMcp.Composition.csproj" />
+  <Project Path="src/MusicMcp.IO/MusicMcp.IO.csproj" />
+  <Project Path="src/MusicMcp.ProjectModel/MusicMcp.ProjectModel.csproj" />
+  <Project Path="src/MusicMcp.PluginWorker/MusicMcp.PluginWorker.csproj" />
+  <Project Path="src/MusicMcp.Validation/MusicMcp.Validation.csproj" />
+  <Project Path="src/MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
+  <Project Path="src/MusicMcp.Midi/MusicMcp.Midi.csproj" />
+  <Project Path="src/MusicMcp.Interchange/MusicMcp.Interchange.csproj" />
+  <Project Path="src/MusicMcp.Audio/MusicMcp.Audio.csproj" />
+  <Project Path="src/MusicMcp.Analysis/MusicMcp.Analysis.csproj" />
+  <Project Path="src/MusicMcp.Renderers.FluidSynth/MusicMcp.Renderers.FluidSynth.csproj" />
+  <Project Path="src/MusicMcp.Renderers.Abstractions/MusicMcp.Renderers.Abstractions.csproj" />
+  <Project Path="src/MusicMcp.Renderers.Builtin/MusicMcp.Renderers.Builtin.csproj" />
+  <Project Path="src/MusicMcp.Renderers.LayeredSampler/MusicMcp.Renderers.LayeredSampler.csproj" />
+  <Project Path="src/MusicMcp.Renderers.Samples/MusicMcp.Renderers.Samples.csproj" />
+  <Project Path="src/MusicMcp.Renderers.Wavetable/MusicMcp.Renderers.Wavetable.csproj" />
+  <Project Path="src/MusicMcp.Application/MusicMcp.Application.csproj" />
+  <Project Path="src/MusicMcp.Cli/MusicMcp.Cli.csproj" />
+  <Project Path="src/MusicMcp.Server/MusicMcp.Server.csproj" />
+  <Project Path="tests/MusicMcp.Tests/MusicMcp.Tests.csproj" />
+  <Project Path="tests/MusicMcp.McpSmoke/MusicMcp.McpSmoke.csproj" />
+</Solution>

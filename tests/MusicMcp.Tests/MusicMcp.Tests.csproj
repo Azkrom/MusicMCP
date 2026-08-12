@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/MusicMcp.Audio/MusicMcp.Audio.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Analysis/MusicMcp.Analysis.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Application/MusicMcp.Application.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Composition/MusicMcp.Composition.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Midi/MusicMcp.Midi.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Interchange/MusicMcp.Interchange.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.ProjectModel/MusicMcp.ProjectModel.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Renderers.Samples/MusicMcp.Renderers.Samples.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Renderers.Builtin/MusicMcp.Renderers.Builtin.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Renderers.LayeredSampler/MusicMcp.Renderers.LayeredSampler.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Renderers.Wavetable/MusicMcp.Renderers.Wavetable.csproj" />
+    <ProjectReference Include="../../src/MusicMcp.Validation/MusicMcp.Validation.csproj" />
+  </ItemGroup>
+</Project>

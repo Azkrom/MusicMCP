@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+.music/Cache/
+.musicmcp/
+Renders/
+.build_output/
+examples/Phase1/Assets/SoundFonts/Preview.sf2
+examples/Phase2/Assets/SoundFonts/Preview.sf2
+examples/Phase2/Assets/Audio/Transition.wav
+examples/LayeredSampler/Assets/Audio/*.wav
+*.user
+*.suo
+TestResults/

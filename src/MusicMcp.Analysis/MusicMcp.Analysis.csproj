@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Audio/MusicMcp.Audio.csproj" />
+    <ProjectReference Include="../MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
+  </ItemGroup>
+</Project>

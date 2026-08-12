@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Domain/MusicMcp.Domain.csproj" />
+    <ProjectReference Include="../MusicMcp.IO/MusicMcp.IO.csproj" />
+  </ItemGroup>
+</Project>

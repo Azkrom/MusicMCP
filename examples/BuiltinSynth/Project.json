@@ -1,0 +1,94 @@
+{
+  "$Schema": "https://musicmcp.local/schema/project-0.2.json",
+  "SchemaVersion": "0.2.0",
+  "ProjectId": "Phase6.BuiltinSynth",
+  "Metadata": { "Title": "Built-in Synth Demonstration", "Artist": "MusicMCP" },
+  "TimeBase": { "PulsesPerQuarter": 960 },
+  "TempoMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Bpm": 112, "Curve": "Step" }
+  ],
+  "MeterMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Numerator": 4, "Denominator": 4 }
+  ],
+  "Palette": [
+    { "Id": "Palette.Pad", "Family": "Synth", "Role": "Harmony" },
+    { "Id": "Palette.Bass", "Family": "Synth", "Role": "Bass" },
+    { "Id": "Palette.Lead", "Family": "Synth", "Role": "Melody" }
+  ],
+  "Patterns": [
+    {
+      "Id": "Pattern.Pad",
+      "LengthQ": "16",
+      "NoteEvents": [
+        { "Id": "Pad.C1", "Pitch": "C3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 76 },
+        { "Id": "Pad.C2", "Pitch": "E3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 70 },
+        { "Id": "Pad.C3", "Pitch": "G3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 72 },
+        { "Id": "Pad.A1", "Pitch": "A2", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 74 },
+        { "Id": "Pad.A2", "Pitch": "C3", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 68 },
+        { "Id": "Pad.A3", "Pitch": "E3", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 70 },
+        { "Id": "Pad.F1", "Pitch": "F2", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 76 },
+        { "Id": "Pad.F2", "Pitch": "A2", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 68 },
+        { "Id": "Pad.F3", "Pitch": "C3", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 72 },
+        { "Id": "Pad.G1", "Pitch": "G2", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 76 },
+        { "Id": "Pad.G2", "Pitch": "B2", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 68 },
+        { "Id": "Pad.G3", "Pitch": "D3", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 72 }
+      ]
+    },
+    {
+      "Id": "Pattern.Bass",
+      "LengthQ": "4",
+      "NoteEvents": [
+        { "Id": "Bass.1", "Pitch": "C2", "OffsetQ": "0", "DurationQ": "3/4", "Velocity": 94 },
+        { "Id": "Bass.2", "Pitch": "C2", "OffsetQ": "1", "DurationQ": "1/2", "Velocity": 82 },
+        { "Id": "Bass.3", "Pitch": "G1", "OffsetQ": "2", "DurationQ": "3/4", "Velocity": 90 },
+        { "Id": "Bass.4", "Pitch": "A#1", "OffsetQ": "3", "DurationQ": "1/2", "Velocity": 84 }
+      ]
+    },
+    {
+      "Id": "Pattern.Lead",
+      "LengthQ": "8",
+      "NoteEvents": [
+        { "Id": "Lead.1", "Pitch": "E4", "OffsetQ": "0", "DurationQ": "1/2", "Velocity": 86 },
+        { "Id": "Lead.2", "Pitch": "G4", "OffsetQ": "1", "DurationQ": "1/2", "Velocity": 82 },
+        { "Id": "Lead.3", "Pitch": "A4", "OffsetQ": "2", "DurationQ": "1", "Velocity": 88 },
+        { "Id": "Lead.4", "Pitch": "G4", "OffsetQ": "4", "DurationQ": "1/2", "Velocity": 80 },
+        { "Id": "Lead.5", "Pitch": "E4", "OffsetQ": "5", "DurationQ": "1/2", "Velocity": 84 },
+        { "Id": "Lead.6", "Pitch": "D4", "OffsetQ": "6", "DurationQ": "3/2", "Velocity": 78 }
+      ]
+    }
+  ],
+  "Tracks": [
+    {
+      "Id": "Track.Pad", "Name": "Warm Pad", "Kind": "Instrument", "InstrumentRef": "Palette.Pad",
+      "Clips": [{ "Id": "Clip.Pad", "PatternRef": "Pattern.Pad", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 1 }],
+      "Mixer": { "VolumeDb": -5, "Pan": -0.15, "OutputBusRef": "Bus.Master" }
+    },
+    {
+      "Id": "Track.Bass", "Name": "Synth Bass", "Kind": "Instrument", "InstrumentRef": "Palette.Bass",
+      "Clips": [{ "Id": "Clip.Bass", "PatternRef": "Pattern.Bass", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 4 }],
+      "Mixer": { "VolumeDb": -6, "Pan": 0, "OutputBusRef": "Bus.Master" }
+    },
+    {
+      "Id": "Track.Lead", "Name": "Pulse Lead", "Kind": "Instrument", "InstrumentRef": "Palette.Lead",
+      "Clips": [{ "Id": "Clip.Lead", "PatternRef": "Pattern.Lead", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 2 }],
+      "Mixer": { "VolumeDb": -8, "Pan": 0.2, "OutputBusRef": "Bus.Master" }
+    }
+  ],
+  "Buses": [
+    { "Id": "Bus.Master", "Name": "Master", "Mixer": { "Inserts": [{ "Id": "Fx.Limiter", "Type": "Builtin.PeakLimiter", "Parameters": { "CeilingDb": -1 } }], "OutputBusRef": "Bus.Master" } }
+  ],
+  "Arrangement": {
+    "Sections": [{ "Id": "Section.Demo", "Name": "Demo", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "LengthBars": 4 }]
+  },
+  "RenderProfiles": [
+    {
+      "Id": "Profile.Preview", "SampleRate": 48000, "BlockSize": 512, "BitDepth": 24, "Seed": 41973, "MaximumTailSeconds": 2,
+      "Bindings": [
+        { "PaletteRef": "Palette.Pad", "Backend": "BuiltinSynth", "Preset": "WarmPad", "Parameters": { "CutoffHz": 2400, "StereoWidth": 0.72 } },
+        { "PaletteRef": "Palette.Bass", "Backend": "BuiltinSynth", "Preset": "Bass", "Parameters": { "CutoffHz": 760, "GainDb": -14 } },
+        { "PaletteRef": "Palette.Lead", "Backend": "BuiltinSynth", "Preset": "Lead", "Parameters": { "PulseWidth": 0.38, "DetuneCents": 6 } }
+      ]
+    }
+  ],
+  "Assets": []
+}

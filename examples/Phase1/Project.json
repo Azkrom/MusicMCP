@@ -1,0 +1,129 @@
+{
+  "$Schema": "https://musicmcp.local/schema/project-0.1.json",
+  "SchemaVersion": "0.1.0",
+  "ProjectId": "Phase1.VerticalSlice",
+  "Metadata": {
+    "Title": "Phase One Vertical Slice",
+    "Artist": "MusicMCP"
+  },
+  "TimeBase": {
+    "PulsesPerQuarter": 960
+  },
+  "TempoMap": [
+    {
+      "At": { "Bar": 1, "Beat": 1, "Tick": 0 },
+      "Bpm": 88,
+      "Curve": "Step"
+    },
+    {
+      "At": { "Bar": 5, "Beat": 1, "Tick": 0 },
+      "Bpm": 96,
+      "Curve": "Step"
+    }
+  ],
+  "MeterMap": [
+    {
+      "At": { "Bar": 1, "Beat": 1, "Tick": 0 },
+      "Numerator": 4,
+      "Denominator": 4
+    }
+  ],
+  "Palette": [
+    { "Id": "Palette.Keys", "Family": "Keyboard", "Role": "Harmony" },
+    { "Id": "Palette.Bass", "Family": "Bass", "Role": "Bass" }
+  ],
+  "Patterns": [
+    {
+      "Id": "Pattern.Keys",
+      "LengthQ": "16",
+      "NoteEvents": [
+        { "Id": "K1", "Pitch": "D3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 76 },
+        { "Id": "K2", "Pitch": "F3", "OffsetQ": "0", "DurationQ": "15/4", "Velocity": 68 },
+        { "Id": "K3", "Pitch": "C4", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 72 },
+        { "Id": "K4", "Pitch": "E4", "OffsetQ": "4", "DurationQ": "15/4", "Velocity": 65 },
+        { "Id": "K5", "Pitch": "B2", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 74 },
+        { "Id": "K6", "Pitch": "D3", "OffsetQ": "8", "DurationQ": "15/4", "Velocity": 66 },
+        { "Id": "K7", "Pitch": "A2", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 72 },
+        { "Id": "K8", "Pitch": "C3", "OffsetQ": "12", "DurationQ": "15/4", "Velocity": 64 }
+      ]
+    },
+    {
+      "Id": "Pattern.Bass",
+      "LengthQ": "8",
+      "NoteEvents": [
+        { "Id": "B1", "Pitch": "D2", "OffsetQ": "0", "DurationQ": "3/2", "Velocity": 84 },
+        { "Id": "B2", "Pitch": "A2", "OffsetQ": "2", "DurationQ": "1", "Velocity": 72 },
+        { "Id": "B3", "Pitch": "C2", "OffsetQ": "4", "DurationQ": "3/2", "Velocity": 82 },
+        { "Id": "B4", "Pitch": "B1", "OffsetQ": "6", "DurationQ": "1", "Velocity": 75 }
+      ]
+    }
+  ],
+  "Tracks": [
+    {
+      "Id": "Track.Keys",
+      "Name": "Warm Keys",
+      "Kind": "Instrument",
+      "InstrumentRef": "Palette.Keys",
+      "Clips": [
+        {
+          "Id": "Clip.Keys",
+          "PatternRef": "Pattern.Keys",
+          "At": { "Bar": 1, "Beat": 1, "Tick": 0 },
+          "Repetitions": 2,
+          "Transpose": 0
+        }
+      ],
+      "Mixer": { "VolumeDb": -7.0, "Pan": -0.2 }
+    },
+    {
+      "Id": "Track.Bass",
+      "Name": "Acoustic Bass",
+      "Kind": "Instrument",
+      "InstrumentRef": "Palette.Bass",
+      "Clips": [
+        {
+          "Id": "Clip.Bass",
+          "PatternRef": "Pattern.Bass",
+          "At": { "Bar": 1, "Beat": 1, "Tick": 0 },
+          "Repetitions": 4,
+          "Transpose": 0
+        }
+      ],
+      "Mixer": { "VolumeDb": -8.0, "Pan": 0.15 }
+    }
+  ],
+  "RenderProfiles": [
+    {
+      "Id": "Profile.Preview",
+      "SampleRate": 48000,
+      "BlockSize": 512,
+      "BitDepth": 32,
+      "Seed": 41872,
+      "Bindings": [
+        {
+          "PaletteRef": "Palette.Keys",
+          "Backend": "FluidSynth",
+          "AssetRef": "Asset.PreviewSoundFont",
+          "Bank": 0,
+          "Program": 4
+        },
+        {
+          "PaletteRef": "Palette.Bass",
+          "Backend": "FluidSynth",
+          "AssetRef": "Asset.PreviewSoundFont",
+          "Bank": 0,
+          "Program": 32
+        }
+      ]
+    }
+  ],
+  "Assets": [
+    {
+      "Id": "Asset.PreviewSoundFont",
+      "Kind": "SoundFont",
+      "Path": "Assets/SoundFonts/Preview.sf2",
+      "License": "UserSupplied",
+      "Source": "Copy a legally usable SF2 file to this path before rendering."
+    }
+  ]
+}

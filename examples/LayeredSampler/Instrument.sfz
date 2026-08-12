@@ -1,0 +1,12 @@
+// MusicMCP's documented, portable SFZ subset.
+<global> ampeg_attack=0.004 ampeg_release=0.12
+
+<group> lovel=1 hivel=79 musicmcp_articulation=Default seq_length=2
+<region> sample=Assets/Audio/Keys.SoftA.wav key=C4 seq_position=1 loop_start=100 loop_end=10000
+<region> sample=Assets/Audio/Keys.SoftB.wav key=C4 seq_position=2 loop_start=100 loop_end=10000
+
+<group> lovel=80 hivel=127 musicmcp_articulation=Default
+<region> sample=Assets/Audio/Keys.Hard.wav key=C4 loop_start=100 loop_end=10000
+
+<group> lovel=1 hivel=127 musicmcp_articulation=Staccato
+<region> sample=Assets/Audio/Keys.Staccato.wav key=C4 loop_mode=one_shot

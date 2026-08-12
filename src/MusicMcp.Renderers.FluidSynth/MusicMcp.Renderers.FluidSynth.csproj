@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MusicMcp.Renderers.Abstractions/MusicMcp.Renderers.Abstractions.csproj" />
+    <ProjectReference Include="../MusicMcp.Audio/MusicMcp.Audio.csproj" />
+    <ProjectReference Include="../MusicMcp.Compiler/MusicMcp.Compiler.csproj" />
+    <ProjectReference Include="../MusicMcp.Domain/MusicMcp.Domain.csproj" />
+    <ProjectReference Include="../MusicMcp.Midi/MusicMcp.Midi.csproj" />
+    <ProjectReference Include="../MusicMcp.IO/MusicMcp.IO.csproj" />
+  </ItemGroup>
+</Project>

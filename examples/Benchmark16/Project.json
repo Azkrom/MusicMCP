@@ -1,0 +1,73 @@
+{
+  "$Schema": "https://musicmcp.local/schema/project-0.1.json",
+  "SchemaVersion": "0.1.0",
+  "ProjectId": "Benchmark.ThreeMinutes.SixteenTracks",
+  "Metadata": {
+    "Title": "Three-Minute Sixteen-Track Resource Fixture",
+    "Artist": "MusicMCP"
+  },
+  "TimeBase": { "PulsesPerQuarter": 960 },
+  "TempoMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Bpm": 120, "Curve": "Step" }
+  ],
+  "MeterMap": [
+    { "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Numerator": 4, "Denominator": 4 }
+  ],
+  "Palette": [
+    { "Id": "Palette.Layer", "Family": "Synth", "Role": "Benchmark" }
+  ],
+  "Patterns": [
+    {
+      "Id": "Pattern.Layer",
+      "LengthQ": "4",
+      "NoteEvents": [
+        { "Id": "N1", "Pitch": "C4", "OffsetQ": "0", "DurationQ": "3/4", "Velocity": 72 },
+        { "Id": "N2", "Pitch": "E4", "OffsetQ": "1", "DurationQ": "3/4", "Velocity": 68 },
+        { "Id": "N3", "Pitch": "G4", "OffsetQ": "2", "DurationQ": "3/4", "Velocity": 70 },
+        { "Id": "N4", "Pitch": "B4", "OffsetQ": "3", "DurationQ": "3/4", "Velocity": 66 }
+      ]
+    }
+  ],
+  "Tracks": [
+    { "Id": "Track.01", "Name": "Layer 01", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.01", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -12 }], "Mixer": { "VolumeDb": -24, "Pan": -0.9, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.02", "Name": "Layer 02", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.02", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -10 }], "Mixer": { "VolumeDb": -24, "Pan": -0.78, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.03", "Name": "Layer 03", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.03", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -8 }], "Mixer": { "VolumeDb": -24, "Pan": -0.66, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.04", "Name": "Layer 04", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.04", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -7 }], "Mixer": { "VolumeDb": -24, "Pan": -0.54, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.05", "Name": "Layer 05", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.05", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -5 }], "Mixer": { "VolumeDb": -24, "Pan": -0.42, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.06", "Name": "Layer 06", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.06", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -3 }], "Mixer": { "VolumeDb": -24, "Pan": -0.3, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.07", "Name": "Layer 07", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.07", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": -1 }], "Mixer": { "VolumeDb": -24, "Pan": -0.18, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.08", "Name": "Layer 08", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.08", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 0 }], "Mixer": { "VolumeDb": -24, "Pan": -0.06, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.09", "Name": "Layer 09", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.09", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 2 }], "Mixer": { "VolumeDb": -24, "Pan": 0.06, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.10", "Name": "Layer 10", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.10", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 4 }], "Mixer": { "VolumeDb": -24, "Pan": 0.18, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.11", "Name": "Layer 11", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.11", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 5 }], "Mixer": { "VolumeDb": -24, "Pan": 0.3, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.12", "Name": "Layer 12", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.12", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 7 }], "Mixer": { "VolumeDb": -24, "Pan": 0.42, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.13", "Name": "Layer 13", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.13", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 9 }], "Mixer": { "VolumeDb": -24, "Pan": 0.54, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.14", "Name": "Layer 14", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.14", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 11 }], "Mixer": { "VolumeDb": -24, "Pan": 0.66, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.15", "Name": "Layer 15", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.15", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 12 }], "Mixer": { "VolumeDb": -24, "Pan": 0.78, "OutputBusRef": "Bus.Master" } },
+    { "Id": "Track.16", "Name": "Layer 16", "Kind": "Instrument", "InstrumentRef": "Palette.Layer", "Clips": [{ "Id": "Clip.16", "PatternRef": "Pattern.Layer", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "Repetitions": 90, "Transpose": 14 }], "Mixer": { "VolumeDb": -24, "Pan": 0.9, "OutputBusRef": "Bus.Master" } }
+  ],
+  "Buses": [
+    { "Id": "Bus.Master", "Name": "Master", "Mixer": { "VolumeDb": 0, "Pan": 0, "OutputBusRef": "Bus.Master" } }
+  ],
+  "Arrangement": {
+    "Sections": [
+      { "Id": "Section.Full", "Name": "Full benchmark", "At": { "Bar": 1, "Beat": 1, "Tick": 0 }, "LengthBars": 90 }
+    ]
+  },
+  "RenderProfiles": [
+    {
+      "Id": "Profile.Benchmark",
+      "SampleRate": 48000,
+      "BlockSize": 512,
+      "BitDepth": 24,
+      "Seed": 16090,
+      "MaximumTailSeconds": 2,
+      "Bindings": [
+        { "PaletteRef": "Palette.Layer", "Backend": "FluidSynth", "AssetRef": "Asset.PreviewSoundFont", "Bank": 0, "Program": 89 }
+      ]
+    }
+  ],
+  "Assets": [
+    { "Id": "Asset.PreviewSoundFont", "Kind": "SoundFont", "Path": "Assets/SoundFonts/Preview.sf2", "License": "UserSupplied" }
+  ]
+}
